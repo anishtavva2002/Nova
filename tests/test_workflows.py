@@ -73,15 +73,18 @@ def test_approved_test_workflow_runs_and_records_manual_rollback_review(tmp_path
 def test_failed_step_can_be_resumed_after_fix(tmp_path):
     root = tmp_path / "project"
     root.mkdir()
-    (root / "bad.py").write_text("def broken(:\n", encoding="utf-8")
+    (root / "main.py").write_text("def ready(): pass\\n", encoding="utf-8")
     manager, _ = make_manager(tmp_path)
     workflow_id = manager.create("inspect", root)
 
+    # Simulate the project directory being removed after workflow creation.
+    shutil.rmtree(root)
     first = manager.run(workflow_id)
     assert first["status"] == "failed"
     assert first["steps"][0]["status"] == "failed"
 
-    (root / "bad.py").write_text("def fixed(): return True\n", encoding="utf-8")
+    root.mkdir()
+    (root / "main.py").write_text("def ready(): pass\\n", encoding="utf-8")
     resumed = manager.run(workflow_id, resume=True)
     assert resumed["status"] == "completed"
 
