@@ -78,6 +78,17 @@ def test_router_checks_capabilities_and_availability():
     assert decision.provider_id == "basic"
 
 
+def test_router_honors_preferred_provider_when_eligible():
+    registry = ProviderRegistry()
+    registry.register(FakeProvider("large-local", ProviderKind.LOCAL, {"chat"}, max_context_tokens=64000))
+    registry.register(FakeProvider("preferred", ProviderKind.LOCAL, {"chat"}, max_context_tokens=2048))
+    decision = IntelligenceRouter(registry).select(
+        IntelligenceRequest("chat", "prompt", preferred_provider="preferred",
+                            required_capabilities=frozenset({"chat"}))
+    )
+    assert decision.provider_id == "preferred"
+
+
 def test_resource_manager_loads_lazily_and_unloads_lru():
     created = []
     closed = []
