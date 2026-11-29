@@ -51,7 +51,11 @@ class IntelligenceRouter:
                 raise NoProviderAvailable(
                     f"Preferred provider '{request.preferred_provider}' is not registered."
                 )
-            providers = preferred + [p for p in providers if p.provider_id != request.preferred_provider]
+            if self._eligible(preferred[0], request):
+                return RoutingDecision(
+                    preferred[0].provider_id,
+                    f"Selected the explicitly preferred provider '{preferred[0].provider_id}'.",
+                )
 
         eligible = [p for p in providers if self._eligible(p, request)]
         if not eligible:
@@ -70,7 +74,6 @@ class IntelligenceRouter:
             ))
             reason = "Selected the best eligible local provider; remote use was not required."
 
-        chosen = eligible[0]
-        if request.preferred_provider == chosen.provider_id:
-            reason = f"Selected the explicitly preferred provider '{chosen.provider_id}'."
-        return RoutingDecision(chosen.provider_id, reason)
+        if request.preferred_provider:
+            reason += " The preferred provider was unavailable or did not meet request constraints."
+        return RoutingDecision(eligible[0].provider_id, reason)
