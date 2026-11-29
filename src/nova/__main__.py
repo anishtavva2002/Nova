@@ -10,6 +10,8 @@ def main() -> None:
     parser.add_argument("--wake-word", action="store_true", help="opt-in continuous local wake-word mode")
     parser.add_argument("--desktop", action="store_true", help="launch optional Windows desktop interface")
     parser.add_argument("--unified", action="store_true", help="enable personal, environment and developer routing")
+    parser.add_argument("--ollama", action="store_true", help="opt in to local Ollama chat using: ask <question>")
+    parser.add_argument("--ollama-model", help="local Ollama model name (default: llama3.2)")
     args = parser.parse_args()
 
     if args.desktop:
@@ -18,8 +20,23 @@ def main() -> None:
 
     app = NovaApp()
     engine = NovaEngine(personal_app=app) if args.unified else None
-    handler = engine.handle if engine else app.handle
+    base_handler = engine.handle if engine else app.handle
+    conversation = None
+    if args.ollama:
+        from nova.conversation import LocalConversation
+        conversation = LocalConversation(app.config.database_path, model=args.ollama_model)
+
+    def handler(command):
+        raw = command.strip()
+        if raw.casefold() == "ask" or raw.casefold().startswith("ask "):
+            if conversation is None:
+                return "Local chat is disabled. Restart Nova with --ollama to enable 'ask <question>'."
+            return conversation.ask(raw[3:].strip())
+        result = base_handler(command)
+        return result.message if hasattr(result, "message") else result
+
     mode = "unified" if args.unified else "personal"
+    intelligence = "Ollama enabled (local-only)" if conversation else "LLM disabled"
 
     if args.wake_word:
         from nova.speech import SpeechOutput, VoiceController, VoiceSettings
@@ -39,8 +56,8 @@ def main() -> None:
             print(f"Nova > {exc or 'Voice mode stopped.'}")
         return
 
-    print(f"Nova v2.0 | {mode} mode | Local-first | LLM-free")
-    print("Type 'help' for commands. Type 'exit' to quit.")
+    print(f"Nova v2.1 | {mode} mode | Local-first | {intelligence}")
+    print("Type 'help' for commands. Type 'ask <question>' for local chat. Type 'exit' to quit.")
     if not args.voice:
         while app.running:
             try:
