@@ -232,7 +232,7 @@ class WorkflowManager:
                 self.store.set_status(workflow_id, "waiting_approval")
                 self.store.set_step(step["id"], "blocked", {
                     "message": "Explicit workflow approval is required before running project tests.",
-                    "execution_performed": False,
+                    "data": {"execution_performed": False},
                 })
                 break
 

@@ -1,5 +1,7 @@
 import os
 
+import shutil
+
 from nova.architecture import Capability
 from nova.execution import ActionExecutor, PermissionPolicy
 from nova.orchestrator import NovaEngine
