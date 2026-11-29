@@ -54,3 +54,13 @@ Place reviewed extensions under %USERPROFILE%\.nova\extensions\<name>. In nova -
 ## Safety
 
 Nova uses deterministic routing, typed action plans and capability-mediated execution. It does not accept arbitrary shell commands, silently modify project files, or require a cloud LLM. Aegis remains a separate security/isolation project.
+
+
+## Optional local chat (v2.1)
+
+Install/start Ollama yourself, then run:
+
+    .\.venv\Scripts\nova.exe --ollama
+    ask Explain the architecture of my project
+
+Nova only sends an explicit `ask` request to the configured loopback Ollama endpoint. Existing commands remain deterministic and work without Ollama. Nova does not start Ollama or download models. See [docs/V2_1_2_LOCAL_CONVERSATION.md](docs/V2_1_2_LOCAL_CONVERSATION.md) for configuration, privacy and resource behavior.
