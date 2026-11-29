@@ -1,24 +1,103 @@
-"""Unified Nova entry point: deterministic routing, planning, policy and execution."""
+"""Unified Nova entry point with persistent workflow orchestration."""
+import re
+
 from nova.architecture import ActionPlan, Domain, ExecutionReport
 from nova.app import NovaApp
 from nova.execution import ActionExecutor, PermissionPolicy
 from nova.planning import Planner
+from nova.workflows import WorkflowManager, WorkflowStore
 
 
 class NovaEngine:
     def __init__(self, personal_app: NovaApp | None = None,
-                 executor: ActionExecutor | None = None) -> None:
+                 executor: ActionExecutor | None = None,
+                 workflow_manager: WorkflowManager | None = None) -> None:
         self.personal = personal_app or NovaApp()
         self.planner = Planner()
         self.executor = executor or ActionExecutor(PermissionPolicy())
+        self.workflows = workflow_manager or WorkflowManager(
+            self.executor, WorkflowStore()
+        )
 
     def handle(self, text: str) -> str:
-        plan = self.planner.build(text)
+        raw = text.strip()
+        workflow_response = self._handle_workflow(raw)
+        if workflow_response is not None:
+            self.personal.memory.audit("workflow_command", raw[:500])
+            return workflow_response
+        plan = self.planner.build(raw)
         if plan is None:
-            return self.personal.handle(text).message
+            return self.personal.handle(raw).message
         report = self.executor.execute(plan)
         self.personal.memory.audit("unified_action", f"{plan.domain.value}: {plan.goal}; success={report.success}")
         return self._format(report)
+
+    def _handle_workflow(self, text: str) -> str | None:
+        match = re.fullmatch(r"workflow create (inspect|test) (.+)", text, re.I)
+        if match:
+            workflow_id = self.workflows.create(match.group(1).casefold(), match.group(2).strip())
+            workflow = self.workflows.store.get(workflow_id)
+            lines = [f"Created workflow {workflow_id}: {workflow['name']}", "Planned steps:"]
+            lines.extend(f"{step['position']}. {step['description']}" for step in workflow["steps"])
+            if workflow["kind"] == "test":
+                lines.append("The test step is approval-gated. Review the repository, then enter: workflow approve " + workflow_id)
+            return "\n".join(lines)
+        match = re.fullmatch(r"workflow approve ([a-f0-9]{12})", text, re.I)
+        if match:
+            workflow_id = match.group(1).lower()
+            if not self.workflows.approve(workflow_id):
+                return "Approval was not recorded. Check the workflow ID and ensure it is an unfinished test workflow."
+            return f"Workflow {workflow_id} approved. Run it with: workflow run {workflow_id}"
+        match = re.fullmatch(r"workflow (run|resume) ([a-f0-9]{12})", text, re.I)
+        if match:
+            workflow_id = match.group(2).lower()
+            result = self.workflows.run(workflow_id, resume=match.group(1).casefold() == "resume")
+            return self._format_workflow(result)
+        if text.casefold() == "workflow list":
+            items = self.workflows.history()
+            if not items:
+                return "No workflows have been created yet."
+            return "\n".join(
+                f"{item['id']} | {item['status']} | {item['kind']} | {item['root']}"
+                for item in items
+            )
+        match = re.fullmatch(r"workflow show ([a-f0-9]{12})", text, re.I)
+        if match:
+            result = self.workflows.store.get(match.group(1).lower())
+            return self._format_workflow(result) if result else "Workflow not found."
+        match = re.fullmatch(r"workflow rollback-records ([a-f0-9]{12})", text, re.I)
+        if match:
+            result = self.workflows.store.get(match.group(1).lower())
+            if result is None:
+                return "Workflow not found."
+            records = result["rollback_records"]
+            if not records:
+                return "No rollback records have been created yet."
+            return "\n".join(
+                f"Step {item['step_id']}: {item['strategy']} | {item['status']} | {item['detail']}"
+                for item in records
+            )
+        return None
+
+    @staticmethod
+    def _format_workflow(workflow: dict) -> str:
+        lines = [
+            f"Workflow {workflow['id']} — {workflow['name']}",
+            f"Status: {workflow['status']} | Approved: {workflow['approved']}",
+        ]
+        for step in workflow["steps"]:
+            lines.append(f"{step['position']}. [{step['status']}] {step['description']}")
+            if step["result"]:
+                lines.append("   " + step["result"].get("message", ""))
+                data = step["result"].get("data", {})
+                if "file_count" in data:
+                    lines.append(f"   Files: {data['file_count']}")
+                if "symbol_count" in data:
+                    lines.append(f"   Python symbols: {data['symbol_count']}")
+                if "exit_code" in data:
+                    lines.append(f"   Test exit code: {data['exit_code']}")
+        lines.append(f"Rollback/audit records: {len(workflow['rollback_records'])}")
+        return "\n".join(lines)
 
     @staticmethod
     def _format(report: ExecutionReport) -> str:

@@ -6,12 +6,13 @@
 - v1.2: explicit local intelligence store, conversation context, approved facts, recall/forget and feedback review.
 - v1.3: optional Windows desktop UI, push-to-talk, opt-in local wake-word recognition and offline text-to-speech; original CLI preserved.
 - v1.4: bounded Python repository indexing, AST symbol navigation, static architecture overview and explicitly approved, time-bounded pytest execution.
+- v1.5: persistent multi-step workflow templates, ordered execution, resumable step state, approval gates, execution history and rollback/audit records.
 
 ## Next milestones
-- v1.5 Unified workflows: multi-step plans, resumable runs, rollback records and user-visible execution history.
 - v2.0 platform: extension SDK, desktop/mobile clients and optional narrow Aegis execution adapter.
 
 ## Non-goals
 - No mandatory LLM, cloud dependency or background surveillance.
 - No arbitrary shell execution or silent file modifications.
+- Automatic rollback of arbitrary test side effects is not promised.
 - Aegis remains a separate project and is not bundled into Nova.

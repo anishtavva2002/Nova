@@ -39,7 +39,7 @@ def main() -> None:
             print(f"Nova > {exc or 'Voice mode stopped.'}")
         return
 
-    print(f"Nova v1.3 | {mode} mode | Local-first | LLM-free")
+    print(f"Nova v1.5 | {mode} mode | Local-first | LLM-free")
     print("Type 'help' for commands. Type 'exit' to quit.")
     if not args.voice:
         while app.running:

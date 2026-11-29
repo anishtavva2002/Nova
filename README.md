@@ -1,16 +1,14 @@
-# Nova v1.4 — Unified Local Assistant
+# Nova v1.5 — Unified Local Assistant
 
-Nova is a local-first, deterministic assistant with three connected domains: personal productivity, operating-environment awareness and developer intelligence. Its core requires no LLM or cloud account.
+Nova is a local-first, deterministic assistant with three connected domains: personal productivity, operating-environment awareness and developer project intelligence. Its core requires no LLM, cloud account or network connection.
 
 ## Capabilities
 
-**Personal:** SQLite notes, tasks, approved aliases, audit history and explicit local intelligence with user-approved facts.
-
-**Environment:** read-only OS/runtime information, bounded directory listing and filename search, project inventory and Git status.
-
-**Developer intelligence:** bounded Python repository indexing, AST-based class/function/method navigation, static architecture summaries and explicitly approved pytest execution.
-
-**Desktop and voice:** optional Windows-first PySide6 desktop interface, push-to-talk, opt-in local Vosk wake-word recognition and offline text-to-speech. The original CLI remains supported.
+- **Personal:** SQLite notes, tasks, approved aliases, audit history and user-approved local intelligence.
+- **Environment:** read-only OS/runtime information, bounded directory listing/search, project inventory and Git status.
+- **Developer:** bounded Python AST indexing, class/function navigation, static architecture summaries and explicitly approved pytest execution.
+- **Desktop and voice:** optional Windows-first PySide6 desktop UI, push-to-talk, opt-in local Vosk wake-word recognition and offline text-to-speech.
+- **Workflows:** persistent multi-step repository inspection/testing workflows, resumable progress, approval gates, execution history and rollback/audit records.
 
 ## Quick setup on Windows
 
@@ -18,16 +16,12 @@ Nova is a local-first, deterministic assistant with three connected domains: per
     cd Nova
     powershell -ExecutionPolicy Bypass -File .\scripts\setup.ps1
 
-Python 3.11+ is required. The setup script creates `.venv`, installs all Python dependencies from `requirements.txt`, downloads the Indian-English Vosk model and configures `NOVA_VOSK_MODEL`.
+Python 3.11+ is required. The setup script creates `.venv`, installs all Python packages from `requirements.txt`, downloads the optional offline Indian-English Vosk model and configures `NOVA_VOSK_MODEL`. Use `-SkipVoiceModel` to omit the model download.
 
 ## Run
 
     .\.venv\Scripts\nova.exe --unified
     .\.venv\Scripts\nova.exe --desktop
-
-Run tests:
-
-    .\.venv\Scripts\python.exe -m pytest -q
 
 ## Developer commands
 
@@ -38,12 +32,21 @@ Run tests:
     run tests <directory>
     approve run tests <directory>
 
-Indexing is static and read-only: Nova parses Python AST metadata without importing project code. It skips hidden, dependency and build directories, limits scans to 500 Python files and skips source files larger than 1 MB.
+## Workflow commands
 
-The `run tests` command is preview-only. After reviewing the project, `approve run tests` executes only `python -m pytest -q` with `shell=False`, a 60-second timeout and bounded output. Test suites are arbitrary code and may have side effects; approve only trusted repositories. Process execution is not granted by default in the permission policy.
+    workflow create inspect <directory>
+    workflow create test <directory>
+    workflow list
+    workflow show <workflow-id>
+    workflow run <workflow-id>
+    workflow resume <workflow-id>
+    workflow approve <workflow-id>
+    workflow rollback-records <workflow-id>
 
-## Architecture and safety
+Inspection workflows are read-only. Test workflows stop for approval before test execution. Approval does not bypass Nova's process-execution capability policy; process execution is denied by default.
 
-Interface -> deterministic planner -> typed plan -> permission policy -> bounded executor -> structured report.
+Workflow state is stored locally in `%USERPROFILE%\.nova\workflows.db`. Completed steps are retained when a workflow is resumed. Rollback records document read-only steps and flag test execution for manual side-effect review; arbitrary test side effects are not automatically reversible.
 
-No arbitrary shell execution, silent file modifications, automatic source imports, background surveillance or network actions are enabled. Aegis remains a separate security/isolation project.
+## Safety
+
+Nova uses deterministic routing, typed action plans and capability-mediated execution. It does not accept arbitrary shell commands, silently modify project files, or require a cloud LLM. Aegis remains a separate security/isolation project.
