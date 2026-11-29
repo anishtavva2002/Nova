@@ -72,14 +72,16 @@ def test_task_plan_cli_review_approve_execute(tmp_path, monkeypatch):
     assert "Indexed" in result
 
 
-def test_test_execution_requires_plan_approval():
+def test_test_execution_is_not_run_before_explicit_approval():
     orchestrator = make_orchestrator({
         Capability.PROJECT_INSPECT, Capability.PROCESS_EXECUTE,
     })
     plan = orchestrator.create("approve run tests .")
     assert plan.steps[0].requires_confirmation
-    orchestrator.approve(plan.plan_id)
-    report = orchestrator.execute(plan.plan_id)
-    # The test path may fail if the current directory is not a project with pytest;
-    # the key invariant is that it passes the explicit approval gate.
-    assert report.outcomes
+    try:
+        orchestrator.execute(plan.plan_id)
+    except PermissionError:
+        pass
+    else:
+        raise AssertionError("Test execution must remain approval-gated")
+    assert plan.status == "pending"
