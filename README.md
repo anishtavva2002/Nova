@@ -64,3 +64,14 @@ Install/start Ollama yourself, then run:
     ask Explain the architecture of my project
 
 Nova only sends an explicit `ask` request to the configured loopback Ollama endpoint. Existing commands remain deterministic and work without Ollama. Nova does not start Ollama or download models. See [docs/V2_1_2_LOCAL_CONVERSATION.md](docs/V2_1_2_LOCAL_CONVERSATION.md) for configuration, privacy and resource behavior.
+
+## Review-first task orchestration (v2.1.3)
+
+In `--unified` mode, compose supported actions into an explicit plan:
+
+    plan inspect project . then index project .
+    plans list
+    approve plan <plan-id>
+    execute plan <plan-id>
+
+Plan creation is review-only and never runs actions. Every step must match an installed deterministic Nova command. Nova preflights all required capabilities before execution, then uses the existing policy-mediated executor. Plans are session-scoped and limited to eight steps. See [docs/V2_1_3_SKILL_ORCHESTRATION.md](docs/V2_1_3_SKILL_ORCHESTRATION.md).
