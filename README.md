@@ -21,15 +21,15 @@ Nova is a local-first, deterministic assistant with three connected domains: per
 
        powershell -ExecutionPolicy Bypass -File .\scripts\setup.ps1
 
-The script creates a local `.venv`, installs the project and all packages listed in `requirements.txt` (desktop, voice and development extras), downloads the small Indian-English Vosk model from the official Vosk model host, and configures `NOVA_VOSK_MODEL` for your Windows user.
+The script creates a local `.venv`, installs the project and all packages listed in `requirements.txt` (desktop, voice and development extras), downloads the Indian-English Vosk model from the official Vosk model host, and configures `NOVA_VOSK_MODEL` for your Windows user.
 
 To install Python dependencies but skip the speech model download:
 
        powershell -ExecutionPolicy Bypass -File .\scripts\setup.ps1 -SkipVoiceModel
 
-To install manually:
+Manual installation:
 
-       py -3.11 -m venv .venv
+       py -3 -m venv .venv
        .\.venv\Scripts\Activate.ps1
        python -m pip install --upgrade pip
        python -m pip install -r requirements.txt
