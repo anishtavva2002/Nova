@@ -1,4 +1,4 @@
-# Nova v1.5 — Unified Local Assistant
+# Nova v2.0 — Unified Local Assistant
 
 Nova is a local-first, deterministic assistant with three connected domains: personal productivity, operating-environment awareness and developer project intelligence. Its core requires no LLM, cloud account or network connection.
 
@@ -46,6 +46,10 @@ Python 3.11+ is required. The setup script creates `.venv`, installs all Python 
 Inspection workflows are read-only. Test workflows stop for approval before test execution. Approval does not bypass Nova's process-execution capability policy; process execution is denied by default.
 
 Workflow state is stored locally in `%USERPROFILE%\.nova\workflows.db`. Completed steps are retained when a workflow is resumed. Rollback records document read-only steps and flag test execution for manual side-effect review; arbitrary test side effects are not automatically reversible.
+
+## Extensions (v2.0 foundation)
+
+Place reviewed extensions under %USERPROFILE%\.nova\extensions\<name>. In nova --unified use extensions list, inspect, trust, load, commands, run and revoke. See docs/V2_EXTENSION_SDK.md. Extensions run in-process with your user privileges; capability grants are cooperative checks, not a sandbox.
 
 ## Safety
 

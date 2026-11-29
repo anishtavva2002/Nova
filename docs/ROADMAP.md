@@ -8,8 +8,9 @@
 - v1.4: bounded Python repository indexing, AST symbol navigation, static architecture overview and explicitly approved, time-bounded pytest execution.
 - v1.5: persistent multi-step workflow templates, ordered execution, resumable step state, approval gates, execution history and rollback/audit records.
 
-## Next milestones
-- v2.0 platform: extension SDK, desktop/mobile clients and optional narrow Aegis execution adapter.
+## v2.0 — in progress
+- Foundation: manifest-driven extension discovery, explicit trust, manifest-hash invalidation, capability grants, command registration and revocation.
+- Next: isolated extension workers, signed packages, desktop command centre, unified capability catalog and narrow Aegis adapter.
 
 ## Non-goals
 - No mandatory LLM, cloud dependency or background surveillance.

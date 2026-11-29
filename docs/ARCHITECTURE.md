@@ -22,3 +22,8 @@
 
 ## Extending Nova
 Implement the Skill protocol, declare the minimum permission, register it in build_registry, and add tests. Keep side effects bounded. Never call a shell or evaluate user-provided code. Sensitive actions should require confirmation.
+
+## v2.0 extension boundary
+- extensions.py provides manifest parsing, discovery, explicit trust, manifest-hash binding, capability grants, command registration, loading and revocation.
+- Discovery never imports extension code. Loading requires trust for the current manifest hash.
+- Loaded Python runs in-process with the user's privileges; capability grants are cooperative, not an OS sandbox.

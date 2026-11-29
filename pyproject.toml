@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nova-assistant"
-version = "1.5.0"
-description = "A local-first, LLM-free personal assistant with developer intelligence and resumable workflows"
+version = "2.0.0"
+description = "A local-first assistant with developer intelligence, workflows and trusted extensions"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
