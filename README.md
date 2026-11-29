@@ -1,58 +1,46 @@
-# Nova v1.1 — Unified Local Assistant
+# Nova v1.3 — Unified Local Assistant
 
-Nova is a local-first, deterministic assistant with three connected domains: personal productivity, operating-environment awareness and developer project inspection. The core requires no LLM, cloud account or network connection.
+Nova is a local-first, deterministic assistant with three connected domains: personal productivity, operating-environment awareness and developer project inspection. Its core requires no LLM, cloud account or network connection.
 
-## Current capabilities
+## v1.3 capabilities
 
-**Personal**
-- SQLite notes, tasks, approved aliases and audit history.
-- Time/date, safe arithmetic, notes, tasks and confirmation-gated URL opening/deletion.
-- Optional offline speech recognition through Vosk.
+**Personal:** SQLite notes, tasks, approved aliases, audit history and explicit local intelligence with user-approved facts.
 
-**Environment**
-- Read-only OS/runtime information.
-- Bounded directory listing and filename search.
+**Environment and developer:** read-only OS/runtime information, bounded directory listing and filename search, project inventory and Git status.
 
-**Developer**
-- Read-only project inventory, file-extension summary and Git status.
-- Project code is never executed or modified by inspection.
+**Desktop and voice:** optional Windows-first PySide6 desktop interface, push-to-talk, opt-in local Vosk wake-word recognition, and offline text-to-speech through pyttsx3. The original CLI remains supported.
 
 ## Install on Windows
 
-```powershell
-git clone https://github.com/anishtavva2002/Nova.git
-cd Nova
-py -3.11 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-python -m pip install -e ".[dev]"
-```
+    git clone https://github.com/anishtavva2002/Nova.git
+    cd Nova
+    py -3.11 -m venv .venv
+    .\.venv\Scripts\Activate.ps1
+    python -m pip install --upgrade pip
+    python -m pip install -e ".[dev]"
 
-Run the original personal assistant with `nova`, or the unified router with:
+For desktop and voice support:
 
-```powershell
-nova --unified
-```
+    python -m pip install -e ".[desktop,voice,dev]"
 
-Run tests:
+Set the path to a separately downloaded Vosk model:
 
-```powershell
-python -m pytest
-```
+    $env:NOVA_VOSK_MODEL = "C:\path\to\vosk-model"
 
-## Unified commands
+## Run
 
-- `system status`
-- `list files .`
-- `find files *.py in .`
-- `inspect project .`
+    nova                  # original personal CLI
+    nova --unified        # unified CLI
+    nova --desktop        # desktop UI
+    nova --voice          # push-to-talk, one command per turn
+    nova --wake-word      # opt-in continuous wake-word mode
 
-All original personal commands remain available in unified mode. See [docs/UNIFIED_CORE.md](docs/UNIFIED_CORE.md), [architecture](docs/ARCHITECTURE.md), [commands](docs/COMMANDS.md) and [roadmap](docs/ROADMAP.md).
+Run tests with python -m pytest. See docs/COMMANDS.md, docs/ARCHITECTURE.md, docs/UNIFIED_CORE.md, docs/V1_3_DESKTOP_VOICE.md and docs/ROADMAP.md.
 
 ## Architecture and safety
 
-`Interface -> deterministic planner -> typed plan -> permission policy -> executor -> structured report`
+Interface -> deterministic planner -> typed plan -> permission policy -> executor -> structured report.
 
-Unknown commands are delegated to the existing personal assistant. Read operations are bounded. No LLM, arbitrary shell execution, autonomous code edits, background monitoring or network actions are enabled. Higher-risk capabilities require dedicated adapters, explicit permission and tests before they are added.
+Voice is an optional adapter around the same command handler. Wake-word activation is disabled by default. Speech recognition and output run locally; Nova does not save or transmit microphone audio. Environment and developer inspection remain bounded and read-only. No arbitrary shell execution, silent file modifications, background surveillance or network actions are enabled.
 
 Aegis remains a separate security/isolation project; future integration will use a narrow adapter contract.
