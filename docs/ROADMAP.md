@@ -5,9 +5,9 @@
 - v1.1: shared domain contracts, deterministic planning, policy-mediated execution, environment inspection and read-only developer inventory.
 - v1.2: explicit local intelligence store, conversation context, approved facts, recall/forget and feedback review.
 - v1.3: optional Windows desktop UI, push-to-talk, opt-in local wake-word recognition and offline text-to-speech; original CLI preserved.
+- v1.4: bounded Python repository indexing, AST symbol navigation, static architecture overview and explicitly approved, time-bounded pytest execution.
 
 ## Next milestones
-- v1.4 Developer intelligence: repository indexing, AST-based code navigation, architecture explanations and bounded test execution with explicit approval.
 - v1.5 Unified workflows: multi-step plans, resumable runs, rollback records and user-visible execution history.
 - v2.0 platform: extension SDK, desktop/mobile clients and optional narrow Aegis execution adapter.
 

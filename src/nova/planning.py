@@ -1,6 +1,5 @@
 """Deterministic command routing and plan construction. No user text is executed."""
 import re
-from pathlib import Path
 
 from nova.architecture import ActionPlan, Capability, Domain, PlanStep
 
@@ -31,8 +30,39 @@ class CommandRouter:
                 PlanStep("project.inspect", "Summarize project structure and Git status",
                          {"path": match.group(1).strip()}, Capability.PROJECT_INSPECT),
             ))
+        match = re.fullmatch(r"(?:index|index python) project (.+)", raw, re.I)
+        if match:
+            return self._developer_plan("developer.index", "Index Python repository metadata", match.group(1))
+        match = re.fullmatch(r"explain project (.+)", raw, re.I)
+        if match:
+            return self._developer_plan("developer.explain", "Explain project architecture from source metadata", match.group(1))
+        match = re.fullmatch(r"find symbol ([A-Za-z_][A-Za-z0-9_]*) in (.+)", raw, re.I)
+        if match:
+            return self._developer_plan(
+                "developer.symbols", f"Find Python symbol {match.group(1)}",
+                match.group(2), extra={"symbol": match.group(1)},
+            )
+        match = re.fullmatch(r"run tests (.+)", raw, re.I)
+        if match:
+            return self._developer_plan("tests.preview", "Preview bounded test execution", match.group(1))
+        match = re.fullmatch(r"approve run tests (.+)", raw, re.I)
+        if match:
+            return ActionPlan(
+                Domain.DEVELOPER, "Run the project's pytest suite after explicit approval", (
+                    PlanStep("tests.run", "Execute pytest with a fixed command and 60-second timeout",
+                             {"path": match.group(1).strip()}, Capability.PROCESS_EXECUTE),
+                ), requires_confirmation=True, approved=True,
+            )
         return None
 
+    @staticmethod
+    def _developer_plan(action: str, goal: str, path: str, extra: dict | None = None) -> ActionPlan:
+        args = {"path": path.strip()}
+        if extra:
+            args.update(extra)
+        return ActionPlan(Domain.DEVELOPER, goal, (
+            PlanStep(action, goal, args, Capability.PROJECT_INSPECT),
+        ))
 
 class Planner:
     """Turns a routed request into an explicit, inspectable plan."""

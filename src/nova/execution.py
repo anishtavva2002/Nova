@@ -1,11 +1,14 @@
-"""Policy-mediated execution for Nova's built-in read-only actions."""
+"""Policy-mediated execution for Nova's built-in read-only actions and approved tests."""
 from pathlib import Path
+import importlib.util
 import os
 import platform
 import subprocess
+import sys
 from collections import Counter
 
 from nova.architecture import ActionOutcome, ActionPlan, Capability, ExecutionReport
+from nova.developer import RepositoryIndexer, preview_pytest
 
 
 class PermissionPolicy:
@@ -22,12 +25,19 @@ class PermissionPolicy:
 
 
 class ActionExecutor:
-    SKIP_DIRS = {".git", ".venv", "venv", "__pycache__", "node_modules", ".mypy_cache", ".pytest_cache"}
+    SKIP_DIRS = RepositoryIndexer.SKIP_DIRS
+    TEST_TIMEOUT_SECONDS = 60
+    MAX_TEST_OUTPUT = 12000
 
     def __init__(self, policy: PermissionPolicy | None = None) -> None:
         self.policy = policy or PermissionPolicy()
+        self.indexer = RepositoryIndexer()
 
     def execute(self, plan: ActionPlan) -> ExecutionReport:
+        if plan.requires_confirmation and not plan.approved:
+            return ExecutionReport(plan, [
+                ActionOutcome(False, "This action requires explicit approval. Review the test preview, then enter: approve run tests <directory>")
+            ], blocked=True)
         outcomes: list[ActionOutcome] = []
         for step in plan.steps:
             if not self.policy.allows(step.capability):
@@ -93,6 +103,40 @@ class ActionExecutor:
                  "extensions": dict(counts.most_common()), "sample_files": files,
                  "sample_truncated": sum(counts.values()) > len(files), "git_status": git_status,
                  "execution_performed": False})
+        if action == "developer.index":
+            data = self.indexer.index(args["path"])
+            return ActionOutcome(True, f"Indexed {data['python_file_count']} Python file(s) and {data['symbol_count']} symbol(s).", data)
+        if action == "developer.symbols":
+            data = self.indexer.find_symbol(args["path"], args["symbol"])
+            return ActionOutcome(True, f"Found {len(data['matches'])} definition(s) for {args['symbol']}.", data)
+        if action == "developer.explain":
+            data = self.indexer.explain(args["path"])
+            return ActionOutcome(True, f"Generated a static architecture overview for {data['root']}.", data)
+        if action == "tests.preview":
+            data = preview_pytest(args["path"])
+            return ActionOutcome(True, "Test execution preview only; no project code was run.", data)
+        if action == "tests.run":
+            root = self._directory(args["path"])
+            preview_pytest(root)
+            if importlib.util.find_spec("pytest") is None:
+                raise ValueError("pytest is not installed in Nova's current Python environment.")
+            try:
+                completed = subprocess.run(
+                    [sys.executable, "-m", "pytest", "-q"],
+                    cwd=root, capture_output=True, text=True, timeout=self.TEST_TIMEOUT_SECONDS,
+                    check=False, shell=False,
+                )
+                output = (completed.stdout + "\n" + completed.stderr).strip()
+                return ActionOutcome(completed.returncode == 0,
+                    f"Pytest finished with exit code {completed.returncode}.",
+                    {"root": str(root), "command": [sys.executable, "-m", "pytest", "-q"],
+                     "exit_code": completed.returncode, "output": output[-self.MAX_TEST_OUTPUT:],
+                     "output_truncated": len(output) > self.MAX_TEST_OUTPUT,
+                     "timeout_seconds": self.TEST_TIMEOUT_SECONDS, "execution_performed": True})
+            except subprocess.TimeoutExpired as exc:
+                output = (str(exc.stdout or "") + "\n" + str(exc.stderr or ""))[-self.MAX_TEST_OUTPUT:]
+                return ActionOutcome(False, "Pytest exceeded the 60-second safety timeout.",
+                    {"root": str(root), "output": output, "execution_performed": True, "timed_out": True})
         raise ValueError(f"Unknown action: {action}")
 
     @staticmethod

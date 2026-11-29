@@ -35,6 +35,7 @@ class ActionPlan:
     goal: str
     steps: tuple[PlanStep, ...]
     requires_confirmation: bool = False
+    approved: bool = False
 
 
 @dataclass

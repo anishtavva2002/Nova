@@ -1,57 +1,49 @@
-# Nova v1.3 — Unified Local Assistant
+# Nova v1.4 — Unified Local Assistant
 
-Nova is a local-first, deterministic assistant with three connected domains: personal productivity, operating-environment awareness and developer project inspection. Its core requires no LLM, cloud account or network connection.
+Nova is a local-first, deterministic assistant with three connected domains: personal productivity, operating-environment awareness and developer intelligence. Its core requires no LLM or cloud account.
 
-## v1.3 capabilities
+## Capabilities
 
 **Personal:** SQLite notes, tasks, approved aliases, audit history and explicit local intelligence with user-approved facts.
 
-**Environment and developer:** read-only OS/runtime information, bounded directory listing and filename search, project inventory and Git status.
+**Environment:** read-only OS/runtime information, bounded directory listing and filename search, project inventory and Git status.
 
-**Desktop and voice:** optional Windows-first PySide6 desktop interface, push-to-talk, opt-in local Vosk wake-word recognition, and offline text-to-speech through pyttsx3. The original CLI remains supported.
+**Developer intelligence:** bounded Python repository indexing, AST-based class/function/method navigation, static architecture summaries and explicitly approved pytest execution.
+
+**Desktop and voice:** optional Windows-first PySide6 desktop interface, push-to-talk, opt-in local Vosk wake-word recognition and offline text-to-speech. The original CLI remains supported.
 
 ## Quick setup on Windows
 
-1. Clone the repository:
+    git clone https://github.com/anishtavva2002/Nova.git
+    cd Nova
+    powershell -ExecutionPolicy Bypass -File .\scripts\setup.ps1
 
-       git clone https://github.com/anishtavva2002/Nova.git
-       cd Nova
-
-2. Run the setup script (Python 3.11+ must be installed):
-
-       powershell -ExecutionPolicy Bypass -File .\scripts\setup.ps1
-
-The script creates a local `.venv`, installs the project and all packages listed in `requirements.txt` (desktop, voice and development extras), downloads the Indian-English Vosk model from the official Vosk model host, and configures `NOVA_VOSK_MODEL` for your Windows user.
-
-To install Python dependencies but skip the speech model download:
-
-       powershell -ExecutionPolicy Bypass -File .\scripts\setup.ps1 -SkipVoiceModel
-
-Manual installation:
-
-       py -3 -m venv .venv
-       .\.venv\Scripts\Activate.ps1
-       python -m pip install --upgrade pip
-       python -m pip install -r requirements.txt
+Python 3.11+ is required. The setup script creates `.venv`, installs all Python dependencies from `requirements.txt`, downloads the Indian-English Vosk model and configures `NOVA_VOSK_MODEL`.
 
 ## Run
 
-       .\.venv\Scripts\nova.exe                  # original personal CLI
-       .\.venv\Scripts\nova.exe --unified        # unified CLI
-       .\.venv\Scripts\nova.exe --desktop        # desktop UI
-       .\.venv\Scripts\nova.exe --voice          # push-to-talk, one command per turn
-       .\.venv\Scripts\nova.exe --wake-word      # opt-in continuous wake-word mode
+    .\.venv\Scripts\nova.exe --unified
+    .\.venv\Scripts\nova.exe --desktop
 
-Run tests with:
+Run tests:
 
-       .\.venv\Scripts\python.exe -m pytest -q
+    .\.venv\Scripts\python.exe -m pytest -q
 
-See docs/COMMANDS.md, docs/ARCHITECTURE.md, docs/UNIFIED_CORE.md, docs/V1_3_DESKTOP_VOICE.md and docs/ROADMAP.md.
+## Developer commands
+
+    inspect project <directory>
+    index project <directory>
+    explain project <directory>
+    find symbol <PythonSymbol> in <directory>
+    run tests <directory>
+    approve run tests <directory>
+
+Indexing is static and read-only: Nova parses Python AST metadata without importing project code. It skips hidden, dependency and build directories, limits scans to 500 Python files and skips source files larger than 1 MB.
+
+The `run tests` command is preview-only. After reviewing the project, `approve run tests` executes only `python -m pytest -q` with `shell=False`, a 60-second timeout and bounded output. Test suites are arbitrary code and may have side effects; approve only trusted repositories. Process execution is not granted by default in the permission policy.
 
 ## Architecture and safety
 
-Interface -> deterministic planner -> typed plan -> permission policy -> executor -> structured report.
+Interface -> deterministic planner -> typed plan -> permission policy -> bounded executor -> structured report.
 
-Voice is an optional adapter around the same command handler. Wake-word activation is disabled by default. Speech recognition and output run locally; Nova does not save or transmit microphone audio. Environment and developer inspection remain bounded and read-only. No arbitrary shell execution, silent file modifications, background surveillance or network actions are enabled.
-
-Aegis remains a separate security/isolation project; future integration will use a narrow adapter contract.
+No arbitrary shell execution, silent file modifications, automatic source imports, background surveillance or network actions are enabled. Aegis remains a separate security/isolation project.
