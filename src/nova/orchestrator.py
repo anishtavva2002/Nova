@@ -8,6 +8,7 @@ from nova.execution import ActionExecutor, PermissionPolicy
 from nova.planning import Planner
 from nova.workflows import WorkflowManager, WorkflowStore
 from nova.extensions import ExtensionManager
+from nova.task_orchestration import TaskOrchestrator
 
 
 class NovaEngine:
@@ -21,9 +22,14 @@ class NovaEngine:
             self.executor, WorkflowStore()
         )
         self.extensions = ExtensionManager(self.personal.config.home)
+        self.tasks = TaskOrchestrator(self.executor, self.planner)
 
     def handle(self, text: str) -> str:
         raw = text.strip()
+        task_response = self._handle_task_plan(raw)
+        if task_response is not None:
+            self.personal.memory.audit("task_plan", raw[:500])
+            return task_response
         extension_response = self._handle_extensions(raw)
         if extension_response is not None:
             self.personal.memory.audit("extension_command", raw[:500])
@@ -38,6 +44,38 @@ class NovaEngine:
         report = self.executor.execute(plan)
         self.personal.memory.audit("unified_action", f"{plan.domain.value}: {plan.goal}; success={report.success}")
         return self._format(report)
+
+    def _handle_task_plan(self, text: str) -> str | None:
+        match = re.fullmatch(r"plan\s+(.+)", text, re.I | re.S)
+        if match:
+            try:
+                record = self.tasks.create(match.group(1))
+            except ValueError as exc:
+                return f"Could not create plan: {exc}"
+            lines = [f"Plan {record.plan_id}: {record.goal}", "Review-only; nothing has been executed."]
+            for index, plan in enumerate(record.steps, 1):
+                for step in plan.steps:
+                    lines.append(f"{index}. {step.description} [{step.capability.value}]")
+            lines.append(f"To approve: approve plan {record.plan_id}")
+            lines.append(f"To execute after approval: execute plan {record.plan_id}")
+            return "\n".join(lines)
+        match = re.fullmatch(r"approve plan ([a-f0-9]{12})", text, re.I)
+        if match:
+            plan_id = match.group(1).lower()
+            if not self.tasks.approve(plan_id):
+                return "Plan not found or no longer awaiting approval."
+            return f"Plan {plan_id} approved. Execute it with: execute plan {plan_id}"
+        match = re.fullmatch(r"execute plan ([a-f0-9]{12})", text, re.I)
+        if match:
+            try:
+                report = self.tasks.execute(match.group(1).lower())
+            except (ValueError, PermissionError) as exc:
+                return f"Execution refused: {exc}"
+            return self._format(report)
+        if text.casefold() == "plans list":
+            records = self.tasks.list()
+            return "\n".join(f"{item.plan_id} | {item.status} | approved={item.approved} | {item.goal}" for item in records) or "No task plans in this session."
+        return None
 
     def _handle_extensions(self, text: str) -> str | None:
         if not text.casefold().startswith("extensions "):
