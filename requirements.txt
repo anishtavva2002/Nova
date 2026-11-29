@@ -1,0 +1,2 @@
+# Installs Nova itself plus all optional Windows desktop, offline voice, and dev dependencies.
+-e .[desktop,voice,dev]

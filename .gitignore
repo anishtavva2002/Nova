@@ -13,3 +13,5 @@ venv/
 .nova/
 *.db
 vosk-model*/
+models/vosk-model*/
+models/*.zip
