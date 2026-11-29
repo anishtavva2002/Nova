@@ -28,7 +28,10 @@ def main() -> None:
 
     def handler(command):
         raw = command.strip()
-        if raw.casefold() == "ask" or raw.casefold().startswith("ask "):
+        # A pending confirmation owns the next input; never let chat bypass it.
+        if app.pending_confirmation is None and (
+            raw.casefold() == "ask" or raw.casefold().startswith("ask ")
+        ):
             if conversation is None:
                 return "Local chat is disabled. Restart Nova with --ollama to enable 'ask <question>'."
             return conversation.ask(raw[3:].strip())
