@@ -1,4 +1,3 @@
-from pathlib import Path
 
 from nova.architecture import Capability
 from nova.developer import RepositoryIndexer

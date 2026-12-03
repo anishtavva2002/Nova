@@ -2,8 +2,8 @@
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable
 
 from nova.voice import VoiceUnavailable, listen_once
 
@@ -58,6 +58,7 @@ class VoiceController:
             raise ValueError("Wake word cannot be empty")
         try:
             import json
+
             import sounddevice as sd
             from vosk import KaldiRecognizer, Model
         except ImportError as exc:

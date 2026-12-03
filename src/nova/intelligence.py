@@ -5,14 +5,14 @@ No model calls, telemetry, background collection, or code execution occur here.
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Iterable
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 @dataclass(frozen=True)
@@ -184,11 +184,11 @@ class ContextEngine:
         self._context = ConversationContext()
 
     def update(self, *, topic: str | None, entity: str | None, intent: str | None) -> None:
-        self._context = ConversationContext(topic, entity, intent, datetime.now(timezone.utc))
+        self._context = ConversationContext(topic, entity, intent, datetime.now(UTC))
 
     def current(self) -> ConversationContext:
         stamp = self._context.updated_at
-        if stamp is None or datetime.now(timezone.utc) - stamp > self.ttl:
+        if stamp is None or datetime.now(UTC) - stamp > self.ttl:
             self.clear()
         return self._context
 

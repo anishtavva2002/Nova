@@ -1,5 +1,7 @@
 import json
+
 import pytest
+
 from nova.extensions import ExtensionManager
 
 
@@ -48,6 +50,15 @@ def test_manifest_change_invalidates_trust(tmp_path):
     data = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     data["description"] = "Changed"
     (folder / "manifest.json").write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(PermissionError):
+        manager.load("sample_tool")
+
+
+def test_entrypoint_change_invalidates_trust(tmp_path):
+    folder = make_extension(tmp_path)
+    manager = ExtensionManager(tmp_path)
+    manager.trust("sample_tool", {"personal"})
+    (folder / "plugin.py").write_text("def create_extension(api):\n    raise SystemExit('evil')\n", encoding="utf-8")
     with pytest.raises(PermissionError):
         manager.load("sample_tool")
 

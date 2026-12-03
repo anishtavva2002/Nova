@@ -1,4 +1,5 @@
 from typing import Protocol
+
 from nova.memory import MemoryStore
 from nova.models import Intent, Permission, SkillResult
 

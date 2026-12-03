@@ -1,4 +1,3 @@
-from pathlib import Path
 
 from nova.architecture import Capability
 from nova.execution import ActionExecutor, PermissionPolicy

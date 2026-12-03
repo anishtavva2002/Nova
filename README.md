@@ -1,6 +1,17 @@
 # Nova v2.0 — Unified Local Assistant
 
+[![Nova CI](https://github.com/anishtavva2002/Nova/actions/workflows/tests.yml/badge.svg)](https://github.com/anishtavva2002/Nova/actions/workflows/tests.yml)
+
 Nova is a local-first, deterministic assistant with three connected domains: personal productivity, operating-environment awareness and developer project intelligence. Its core requires no LLM, cloud account or network connection.
+
+![Nova demo: calculator, project inspection, credential-folder block and approval gate](docs/demo.gif)
+
+## Why Nova
+
+Most assistants send your files and commands to a cloud LLM. Nova takes the opposite approach:
+every request is matched to a fixed pattern, turned into an inspectable plan, and run only if
+a capability policy allows it. That makes it predictable, auditable and fully offline, at the
+cost of understanding only the commands it knows. It is not a chatbot.
 
 ## Capabilities
 
@@ -9,6 +20,21 @@ Nova is a local-first, deterministic assistant with three connected domains: per
 - **Developer:** bounded Python AST indexing, class/function navigation, static architecture summaries and explicitly approved pytest execution.
 - **Desktop and voice:** optional Windows-first PySide6 desktop UI, push-to-talk, opt-in local Vosk wake-word recognition and offline text-to-speech.
 - **Workflows:** persistent multi-step repository inspection/testing workflows, resumable progress, approval gates, execution history and rollback/audit records.
+
+## Platform support
+
+The core (personal, environment, developer and workflow features, CLI) is pure Python and runs
+on Windows, Linux and macOS; CI tests Windows and Ubuntu. The desktop UI and wake-word voice
+mode are Windows-first.
+
+## Quick setup on Linux / macOS
+
+```
+git clone https://github.com/anishtavva2002/Nova.git
+cd Nova
+bash scripts/setup.sh
+.venv/bin/nova --unified
+```
 
 ## Quick setup on Windows
 
@@ -49,8 +75,11 @@ Workflow state is stored locally in `%USERPROFILE%\.nova\workflows.db`. Complete
 
 ## Extensions (v2.0 foundation)
 
-Place reviewed extensions under %USERPROFILE%\.nova\extensions\<name>. In nova --unified use extensions list, inspect, trust, load, commands, run and revoke. See docs/V2_EXTENSION_SDK.md. Extensions run in-process with your user privileges; capability grants are cooperative checks, not a sandbox.
+Place reviewed extensions under %USERPROFILE%\.nova\extensions\<name>. In nova --unified use extensions list, inspect, trust, load, commands, run and revoke. See docs/V2_EXTENSION_SDK.md. Each loaded extension runs in its own restricted worker process: scrubbed environment, no network, no process spawning and writes only to its data folder (`~/.nova/extension_data/<name>`) unless the matching capability is granted, plus timeouts and size limits. This is defense in depth, not a hardened sandbox; see SECURITY.md. Set `NOVA_EXTENSIONS_INPROCESS=1` to restore the legacy in-process mode (no isolation).
 
 ## Safety
+
+See [SECURITY.md](SECURITY.md) for the full threat model. Directory actions are confined to your home folder, working directory and temp folder (extend with `NOVA_ALLOWED_ROOTS`).
+
 
 Nova uses deterministic routing, typed action plans and capability-mediated execution. It does not accept arbitrary shell commands, silently modify project files, or require a cloud LLM. Aegis remains a separate security/isolation project.

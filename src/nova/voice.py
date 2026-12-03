@@ -30,7 +30,7 @@ def listen_once() -> str:
     model = Model(str(_model_path()))
     recognizer = KaldiRecognizer(model, 16000)
     print("Listening once (offline). Speak now...")
-    audio = sd.rec(int(5 * 16000), samplerate=16000, channels=1, dtype="int16")
+    audio = sd.rec(5 * 16000, samplerate=16000, channels=1, dtype="int16")
     sd.wait()
     recognizer.AcceptWaveform(audio.tobytes())
     return json.loads(recognizer.FinalResult()).get("text", "").strip()

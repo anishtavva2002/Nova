@@ -5,7 +5,7 @@ import json
 import os
 import sqlite3
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -76,7 +76,7 @@ class WorkflowStore:
 
     @staticmethod
     def now() -> str:
-        return datetime.now(timezone.utc).isoformat()
+        return datetime.now(UTC).isoformat()
 
     def create(self, kind: str, root: str | Path) -> str:
         clean_root = str(Path(root).expanduser().resolve())
@@ -99,7 +99,6 @@ class WorkflowStore:
                 "INSERT INTO workflows(id,name,kind,root,status,approved,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
                 (workflow_id, f"{kind.title()} project: {clean_root}", kind, clean_root, "pending", 0, now, now),
             )
-            previous_id = None
             for position, (action, description, capability, needs_approval) in enumerate(specs, 1):
                 args = {"path": clean_root}
                 db.execute(
@@ -208,7 +207,7 @@ class WorkflowManager:
 
     def create(self, kind: str, root: str | Path) -> str:
         # Validate the root before persisting a workflow.
-        ActionExecutor._directory(str(root))
+        self.executor.resolve_directory(root)
         return self.store.create(kind, root)
 
     def approve(self, workflow_id: str) -> bool:

@@ -2,19 +2,42 @@
 import hashlib
 import importlib.util
 import json
+import os
+import queue
 import re
 import sqlite3
+import subprocess
 import sys
+import threading
+from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from nova.architecture import Capability
+from nova.procutil import kill_tree, new_group_kwargs, scrubbed_env
 
 API_VERSION = 1
 _NAME = re.compile(r"^[a-z][a-z0-9_-]{1,47}$")
 _COMMAND = re.compile(r"^[a-z][a-z0-9_.-]{1,63}$")
+WORKER_SCRIPT = Path(__file__).with_name("extension_worker.py")
+CALL_TIMEOUT_SECONDS = 30
+LOAD_TIMEOUT_SECONDS = 15
+MAX_RESPONSE_BYTES = 1_000_000
+
+
+def _folder_digest(root: Path) -> str:
+    """Hash every regular file (path + content) so trust covers the code, not just the manifest."""
+    digest = hashlib.sha256()
+    for path in sorted(root.rglob("*")):
+        if path.is_symlink():
+            raise ValueError("Extensions must not contain symlinks.")
+        if "__pycache__" in path.parts or not path.is_file():
+            continue
+        digest.update(path.relative_to(root).as_posix().encode("utf-8") + b"\0")
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
 
 
 @dataclass(frozen=True)
@@ -68,7 +91,7 @@ class ExtensionManifest:
         if root not in module.parents or not module.is_file() or module.is_symlink():
             raise ValueError("Entrypoint must be a regular Python file inside the extension folder.")
         return cls(name, version, api, description, entry, tuple(sorted(requested)),
-                   publisher, hashlib.sha256(raw).hexdigest(), root)
+                   publisher, _folder_digest(root), root)
 
 
 @dataclass(frozen=True)
@@ -80,9 +103,10 @@ class ExtensionCommand:
 
 
 class ExtensionAPI:
-    def __init__(self, manifest: ExtensionManifest, grants: set[str]):
+    def __init__(self, manifest: ExtensionManifest, grants: set[str], data_dir: Path | None = None):
         self.manifest = manifest
         self.grants = frozenset(grants)
+        self.data_dir = data_dir  # the only folder an isolated extension may write to
         self._commands = {}
 
     def register_command(self, command_id, description, capability, handler):
@@ -101,6 +125,91 @@ class ExtensionAPI:
         return tuple(self._commands[key] for key in sorted(self._commands))
 
 
+class ExtensionWorker:
+    """Parent-side handle for an extension running in its own process."""
+
+    def __init__(self, manifest: ExtensionManifest, grants: set[str], data_dir: Path):
+        data_dir.mkdir(parents=True, exist_ok=True)
+        config = {"directory": str(manifest.directory), "digest": manifest.digest,
+                  "grants": sorted(grants), "data_dir": str(data_dir)}
+        self.proc = subprocess.Popen(
+            [sys.executable, "-I", str(WORKER_SCRIPT), json.dumps(config)],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            text=True, encoding="utf-8", cwd=data_dir, env=scrubbed_env(), **new_group_kwargs())
+        self._lines: queue.Queue[str | None] = queue.Queue()
+        self._lock = threading.Lock()
+        self._next_id = 0
+        threading.Thread(target=self._pump, daemon=True).start()
+
+    def _pump(self) -> None:
+        assert self.proc.stdout is not None
+        for line in self.proc.stdout:
+            self._lines.put(line)
+        self._lines.put(None)
+
+    def _read(self, timeout: float) -> dict:
+        try:
+            line = self._lines.get(timeout=timeout)
+        except queue.Empty:
+            self.close()
+            raise TimeoutError(f"Extension did not respond within {timeout:g}s and was terminated.") from None
+        if line is None:
+            raise RuntimeError("Extension process exited unexpectedly.")
+        if len(line) > MAX_RESPONSE_BYTES:
+            self.close()
+            raise RuntimeError("Extension response was too large; process terminated.")
+        return json.loads(line)
+
+    def handshake(self) -> list[dict]:
+        reply = self._read(LOAD_TIMEOUT_SECONDS)
+        if not reply.get("ok"):
+            self.close()
+            error = str(reply.get("error", "Extension failed to load."))
+            kind, _, detail = error.partition(": ")
+            known = {"PermissionError": PermissionError, "ValueError": ValueError,
+                     "TypeError": TypeError, "ImportError": ImportError}
+            raise known.get(kind, ImportError)(detail or error)
+        return reply["commands"]
+
+    def call(self, command_id: str, payload: dict[str, Any]) -> Any:
+        with self._lock:
+            if self.proc.poll() is not None:
+                raise RuntimeError("Extension process is not running; load it again.")
+            self._next_id += 1
+            assert self.proc.stdin is not None
+            try:
+                self.proc.stdin.write(json.dumps({"id": self._next_id, "command": command_id,
+                                                  "payload": payload}, default=str) + "\n")
+                self.proc.stdin.flush()
+            except OSError as exc:
+                raise RuntimeError("Extension process is not accepting commands.") from exc
+            reply = self._read(CALL_TIMEOUT_SECONDS)
+        if not reply.get("ok"):
+            raise RuntimeError(f"Extension error: {reply.get('error', 'unknown')}")
+        return reply.get("result")
+
+    def close(self) -> None:
+        if self.proc.poll() is None:
+            kill_tree(self.proc)
+        for stream in (self.proc.stdin, self.proc.stdout):
+            try:
+                if stream:
+                    stream.close()
+            except OSError:
+                pass
+        try:
+            self.proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
+
+
+@dataclass
+class _Loaded:
+    commands: tuple[ExtensionCommand, ...]
+    worker: ExtensionWorker | None = None
+    module_id: str | None = None
+
+
 class ExtensionStore:
     def __init__(self, path):
         self.path = Path(path)
@@ -115,7 +224,7 @@ class ExtensionStore:
         with sqlite3.connect(self.path) as db:
             db.execute("INSERT OR REPLACE INTO extension_trust VALUES(?,?,?,?)",
                        (manifest.name, manifest.digest, json.dumps(sorted(grants)),
-                        datetime.now(timezone.utc).isoformat()))
+                        datetime.now(UTC).isoformat()))
 
     def grants(self, manifest):
         with sqlite3.connect(self.path) as db:
@@ -130,12 +239,22 @@ class ExtensionStore:
 
 
 class ExtensionManager:
-    def __init__(self, home):
+    """Discovers, trusts, loads and runs extensions.
+
+    By default each loaded extension runs in its own restricted worker process
+    (``isolated=True``). ``NOVA_EXTENSIONS_INPROCESS=1`` or ``isolated=False`` restores the
+    legacy in-process mode, which offers no isolation.
+    """
+
+    def __init__(self, home, isolated: bool | None = None):
         self.home = Path(home).expanduser().resolve()
         self.root = self.home / "extensions"
         self.root.mkdir(parents=True, exist_ok=True)
         self.store = ExtensionStore(self.home / "extensions.db")
-        self._loaded = {}
+        if isolated is None:
+            isolated = os.environ.get("NOVA_EXTENSIONS_INPROCESS") != "1"
+        self.isolated = isolated
+        self._loaded: dict[str, _Loaded] = {}
 
     def discover(self):
         found = []
@@ -165,16 +284,45 @@ class ExtensionManager:
         self.store.trust(self.get(name), grants)
 
     def revoke(self, name):
-        loaded = self._loaded.pop(name, None)
-        if loaded:
-            sys.modules.pop(loaded[2], None)
+        self.unload(name)
         return self.store.revoke(name)
+
+    def unload(self, name):
+        loaded = self._loaded.pop(name, None)
+        if loaded and loaded.worker:
+            loaded.worker.close()
+        if loaded and loaded.module_id:
+            sys.modules.pop(loaded.module_id, None)
+
+    def close(self):
+        for name in list(self._loaded):
+            self.unload(name)
 
     def load(self, name):
         manifest = self.get(name)
         grants = self.store.grants(manifest)
         if grants is None:
-            raise PermissionError("Extension is untrusted or its manifest changed.")
+            raise PermissionError("Extension is untrusted or its files changed since it was trusted.")
+        self.unload(name)
+        if self.isolated:
+            return self._load_isolated(name, manifest, grants)
+        return self._load_inprocess(name, manifest, grants)
+
+    def _load_isolated(self, name, manifest, grants):
+        worker = ExtensionWorker(manifest, grants, self.home / "extension_data" / name)
+        try:
+            described = worker.handshake()
+        except BaseException:
+            worker.close()
+            raise
+        commands = tuple(
+            ExtensionCommand(item["id"], item["description"], Capability(item["capability"]),
+                             (lambda payload, cid=item["id"]: worker.call(cid, payload)))
+            for item in described)
+        self._loaded[name] = _Loaded(commands, worker=worker)
+        return commands
+
+    def _load_inprocess(self, name, manifest, grants):
         module_file, factory_name = manifest.entrypoint.split(":", 1)
         module_id = "_nova_extension_" + name
         spec = importlib.util.spec_from_file_location(module_id, manifest.directory / module_file)
@@ -188,8 +336,8 @@ class ExtensionManager:
             if not callable(factory):
                 raise TypeError("Extension factory is missing.")
             api = ExtensionAPI(manifest, grants)
-            instance = factory(api)
-            self._loaded[name] = (api, instance, module_id)
+            factory(api)
+            self._loaded[name] = _Loaded(api.commands, module_id=module_id)
             return api.commands
         except Exception:
             sys.modules.pop(module_id, None)
@@ -198,7 +346,7 @@ class ExtensionManager:
 
     def commands(self, name):
         item = self._loaded.get(name)
-        return item[0].commands if item else ()
+        return item.commands if item else ()
 
     def run(self, name, command_id, payload=None):
         command = next((x for x in self.commands(name) if x.command_id == command_id), None)

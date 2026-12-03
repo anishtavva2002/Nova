@@ -5,7 +5,18 @@ from __future__ import annotations
 def launch_desktop(unified: bool = True) -> int:
     try:
         from PySide6.QtCore import QThread, Signal
-        from PySide6.QtWidgets import QApplication, QCheckBox, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QPushButton, QTextEdit, QVBoxLayout, QWidget
+        from PySide6.QtWidgets import (
+            QApplication,
+            QCheckBox,
+            QHBoxLayout,
+            QLabel,
+            QLineEdit,
+            QMainWindow,
+            QPushButton,
+            QTextEdit,
+            QVBoxLayout,
+            QWidget,
+        )
     except ImportError as exc:
         raise RuntimeError('Install desktop extras with: pip install -e ".[desktop]"') from exc
 

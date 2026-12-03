@@ -1,5 +1,9 @@
 [CmdletBinding()]
-param([switch]$SkipVoiceModel)
+param(
+    [switch]$SkipVoiceModel,
+    # Optional: SHA-256 of the model zip (from the Vosk model page). The download is rejected on mismatch.
+    [string]$ModelSha256
+)
 
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
@@ -41,6 +45,12 @@ if (-not $SkipVoiceModel) {
     if (-not (Test-Path $ModelPath)) {
         Write-Host "Downloading the Vosk Indian-English offline speech model..." -ForegroundColor Cyan
         Invoke-WebRequest -Uri $ModelUrl -OutFile $ZipPath
+        $ActualHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $ZipPath).Hash
+        Write-Host "Downloaded model SHA-256: $ActualHash"
+        if ($ModelSha256 -and ($ActualHash -ne $ModelSha256.ToUpper())) {
+            Remove-Item $ZipPath -Force
+            throw "Model checksum mismatch. Expected $ModelSha256 but got $ActualHash."
+        }
         Expand-Archive -LiteralPath $ZipPath -DestinationPath $ModelsDir -Force
         Remove-Item $ZipPath -Force
     }

@@ -1,0 +1,28 @@
+name: Update lockfile
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 3 * * 1"
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  lock:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install uv
+      - run: bash scripts/lock.sh
+      - name: Open pull request with refreshed lockfile
+        uses: peter-evans/create-pull-request@v6
+        with:
+          commit-message: "Update requirements.lock"
+          title: "Update requirements.lock"
+          branch: chore/update-lockfile
+          add-paths: requirements.lock
