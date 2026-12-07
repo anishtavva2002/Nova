@@ -260,4 +260,3 @@ def test_windows_extension_worker_is_assigned_to_job_object(tmp_path):
         assert manager.run("sample_tool", "go") == "job-limited"
     finally:
         manager.close()
-\n
