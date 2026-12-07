@@ -8,6 +8,8 @@ import re
 import sqlite3
 import subprocess
 import sys
+import shutil
+import tempfile
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -130,12 +132,24 @@ class ExtensionWorker:
 
     def __init__(self, manifest: ExtensionManifest, grants: set[str], data_dir: Path):
         data_dir.mkdir(parents=True, exist_ok=True)
-        config = {"directory": str(manifest.directory), "digest": manifest.digest,
-                  "grants": sorted(grants), "data_dir": str(data_dir)}
-        self.proc = subprocess.Popen(
-            [sys.executable, "-I", str(WORKER_SCRIPT), json.dumps(config)],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            text=True, encoding="utf-8", cwd=data_dir, env=scrubbed_env(), **new_group_kwargs())
+        # Run a private, digest-verified snapshot rather than the mutable install directory.
+        if _folder_digest(manifest.directory) != manifest.digest:
+            raise PermissionError("Extension changed before its execution snapshot was created.")
+        self._snapshot_root = Path(tempfile.mkdtemp(prefix="nova-extension-"))
+        self._snapshot_dir = self._snapshot_root / manifest.name
+        try:
+            shutil.copytree(manifest.directory, self._snapshot_dir, symlinks=False)
+            if _folder_digest(self._snapshot_dir) != manifest.digest:
+                raise PermissionError("Extension changed while its execution snapshot was created.")
+            config = {"directory": str(self._snapshot_dir), "digest": manifest.digest,
+                      "grants": sorted(grants), "data_dir": str(data_dir)}
+            self.proc = subprocess.Popen(
+                [sys.executable, "-I", str(WORKER_SCRIPT), json.dumps(config)],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                text=True, encoding="utf-8", cwd=data_dir, env=scrubbed_env(), **new_group_kwargs())
+        except BaseException:
+            shutil.rmtree(self._snapshot_root, ignore_errors=True)
+            raise
         self._lines: queue.Queue[str | None] = queue.Queue()
         self._lock = threading.Lock()
         self._next_id = 0
@@ -201,6 +215,7 @@ class ExtensionWorker:
             self.proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
             pass
+        shutil.rmtree(self._snapshot_root, ignore_errors=True)
 
 
 @dataclass

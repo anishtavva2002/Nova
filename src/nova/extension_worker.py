@@ -29,7 +29,7 @@ PATH_MUTATORS = {  # event -> indexes of path arguments that must stay inside th
     "os.remove": (0,), "os.rmdir": (0,), "os.mkdir": (0,), "os.truncate": (0,),
     "os.chmod": (0,), "os.rename": (0, 1), "os.link": (0, 1), "os.symlink": (1,),
     "shutil.copyfile": (1,), "shutil.copymode": (1,), "shutil.copystat": (1,),
-    "shutil.rmtree": (0,), "shutil.move": (1,), "os.utime": (0,),
+    "shutil.rmtree": (0,), "shutil.move": (0, 1), "os.utime": (0,),
 }
 
 
@@ -139,6 +139,7 @@ def main() -> int:
         return 1
 
     for line in inbox:
+        request = None
         try:
             request = json.loads(line)
             command = handlers.get(request["command"])

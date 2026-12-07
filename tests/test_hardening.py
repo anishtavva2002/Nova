@@ -181,6 +181,35 @@ def test_isolated_extension_can_write_its_data_folder(tmp_path):
     finally:
         manager.close()
 
+def test_isolated_extension_cannot_move_source_outside_data_folder(tmp_path):
+    source = tmp_path / "protected.txt"
+    source.write_text("keep", encoding="utf-8")
+    manager = _isolated_manager(
+        tmp_path,
+        _hello(f"import shutil; shutil.move({str(source)!r}, 'moved.txt'); return 'moved'"),
+    )
+    try:
+        manager.load("sample_tool")
+        with pytest.raises(RuntimeError, match="PermissionError"):
+            manager.run("sample_tool", "go")
+        assert source.read_text(encoding="utf-8") == "keep"
+        assert not (tmp_path / "extension_data" / "sample_tool" / "moved.txt").exists()
+    finally:
+        manager.close()
+
+
+def test_isolated_worker_executes_staged_snapshot(tmp_path):
+    manager = _isolated_manager(tmp_path, _hello("return 'snapshot'"))
+    try:
+        manager.load("sample_tool")
+        worker = manager._loaded["sample_tool"].worker
+        assert worker._snapshot_dir != (tmp_path / "extensions" / "sample_tool")
+        assert (worker._snapshot_dir / "plugin.py").is_file()
+        assert manager.run("sample_tool", "go") == "snapshot"
+    finally:
+        manager.close()
+        assert not worker._snapshot_root.exists()
+
 
 def test_hung_extension_is_terminated(tmp_path, monkeypatch):
     import nova.extensions as ext
