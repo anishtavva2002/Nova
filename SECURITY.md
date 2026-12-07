@@ -22,18 +22,24 @@ arbitrary shell commands. This file states what it does and does not protect aga
   extension folder. Changing the manifest or any source file revokes trust until you trust it again.
 - **Extension isolation.** Each loaded extension runs in a separate worker process
   (`python -I`) with a scrubbed environment, a 30-second per-call timeout (process tree killed),
-  memory/file-size limits on POSIX, and an audit hook that denies network access, process
-  spawning, native-library loading and file writes outside `~/.nova/extension_data/<name>`
-  unless the matching capability (`network.access`, `process.execute`, `filesystem.write`)
-  was granted. The worker verifies the extension digest again before importing it.
+  POSIX resource limits (2 GiB address space, 16 MiB maximum file size), and Windows Job
+  Objects (512 MiB process-memory cap, 50% CPU hard cap, maximum 8 processes, and kill-on-job-
+  close). A startup handshake ensures Windows limits are assigned before extension code runs.
+  An audit hook denies network access, process spawning, native-library loading and file writes
+  outside `~/.nova/extension_data/<name>` unless the matching capability (`network.access`,
+  `process.execute`, `filesystem.write`) was granted. The worker verifies a private,
+  digest-checked snapshot before importing it.
 - **Audit log.** Extension payloads are never written to the audit log.
 
 ## What Nova does NOT protect against
 
-- **Extension isolation is not a hardened sandbox.** The worker runs as your user. Audit hooks
-  are a best-effort Python-level guard that a determined extension may bypass, and extensions
-  can still read ordinary files you can read (credential folders excepted). Windows lacks
-  the memory limits. Only trust code you have read; use a container or VM for untrusted code.
+- **Extension isolation is not a hardened sandbox.** The worker still runs as your user.
+  Windows Job Objects constrain process resources and lifetime, but do not provide filesystem
+  or network isolation. Python audit hooks are defense-in-depth, not a security boundary; native
+  code or OS interfaces may bypass them. Extensions can still read ordinary files your account
+  can read (credential folders excepted). Linux/macOS do not yet have namespace/seccomp or
+  equivalent OS sandboxing. Only trust code you have reviewed; use a container or VM for
+  untrusted code.
 - **Approved test runs execute project code.** `conftest.py` and tests can do anything your
   user can, including reading files. The scrubbed environment and timeout are guard rails,
   not isolation. Run untrusted projects in a container or VM.
