@@ -211,6 +211,20 @@ def test_isolated_worker_executes_staged_snapshot(tmp_path):
         assert not worker._snapshot_root.exists()
 
 
+def test_isolated_worker_does_not_copy_untrusted_bytecode_cache(tmp_path):
+    manager = _isolated_manager(tmp_path, _hello("return 'source'"))
+    cache = tmp_path / "extensions" / "sample_tool" / "__pycache__"
+    cache.mkdir()
+    (cache / "plugin.cpython-312.pyc").write_bytes(b"untrusted cached bytecode")
+    try:
+        manager.load("sample_tool")
+        worker = manager._loaded["sample_tool"].worker
+        assert not (worker._snapshot_dir / "__pycache__").exists()
+        assert manager.run("sample_tool", "go") == "source"
+    finally:
+        manager.close()
+
+
 def test_hung_extension_is_terminated(tmp_path, monkeypatch):
     import nova.extensions as ext
     monkeypatch.setattr(ext, "CALL_TIMEOUT_SECONDS", 1)

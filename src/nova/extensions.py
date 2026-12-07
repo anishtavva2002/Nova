@@ -6,9 +6,9 @@ import os
 import queue
 import re
 import sqlite3
+import shutil
 import subprocess
 import sys
-import shutil
 import tempfile
 import threading
 from collections.abc import Callable
@@ -138,7 +138,8 @@ class ExtensionWorker:
         self._snapshot_root = Path(tempfile.mkdtemp(prefix="nova-extension-"))
         self._snapshot_dir = self._snapshot_root / manifest.name
         try:
-            shutil.copytree(manifest.directory, self._snapshot_dir, symlinks=False)
+            shutil.copytree(manifest.directory, self._snapshot_dir, symlinks=False,
+                           ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
             if _folder_digest(self._snapshot_dir) != manifest.digest:
                 raise PermissionError("Extension changed while its execution snapshot was created.")
             config = {"directory": str(self._snapshot_dir), "digest": manifest.digest,
