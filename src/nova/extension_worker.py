@@ -95,6 +95,10 @@ def main() -> int:
     # Reserve the real stdio for the protocol; extension prints go to stderr.
     channel = os.fdopen(os.dup(1), "w", encoding="utf-8", buffering=1)
     inbox = os.fdopen(os.dup(0), "r", encoding="utf-8")
+    # The parent assigns OS-level process limits before releasing the worker.
+    # No extension code is imported until this explicit bootstrap handshake succeeds.
+    if inbox.readline() != "NOVA_WORKER_START\\n":
+        return 2
     devnull = os.open(os.devnull, os.O_RDWR)
     os.dup2(devnull, 0)
     os.dup2(2, 1)

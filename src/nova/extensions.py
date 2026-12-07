@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from nova.architecture import Capability
-from nova.procutil import kill_tree, new_group_kwargs, scrubbed_env
+from nova.procutil import (assign_windows_job, close_windows_job, kill_tree,\n                           new_group_kwargs, scrubbed_env)
 
 API_VERSION = 1
 _NAME = re.compile(r"^[a-z][a-z0-9_-]{1,47}$")
@@ -137,6 +137,8 @@ class ExtensionWorker:
             raise PermissionError("Extension changed before its execution snapshot was created.")
         self._snapshot_root = Path(tempfile.mkdtemp(prefix="nova-extension-"))
         self._snapshot_dir = self._snapshot_root / manifest.name
+        self.proc = None
+        self._job_handle = None
         try:
             shutil.copytree(manifest.directory, self._snapshot_dir, symlinks=False,
                            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
@@ -148,7 +150,20 @@ class ExtensionWorker:
                 [sys.executable, "-I", str(WORKER_SCRIPT), json.dumps(config)],
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                 text=True, encoding="utf-8", cwd=data_dir, env=scrubbed_env(), **new_group_kwargs())
+            # The worker waits for this bootstrap line. On Windows, assign it to the
+            # OS-enforced Job Object before allowing any extension code to execute.
+            self._job_handle = assign_windows_job(self.proc)
+            assert self.proc.stdin is not None
+            self.proc.stdin.write("NOVA_WORKER_START\\n")
+            self.proc.stdin.flush()
         except BaseException:
+            if self.proc is not None:
+                if self.proc.poll() is None:
+                    kill_tree(self.proc)
+                close_windows_job(self._job_handle)
+                for stream in (self.proc.stdin, self.proc.stdout):
+                    if stream:
+                        stream.close()
             shutil.rmtree(self._snapshot_root, ignore_errors=True)
             raise
         self._lines: queue.Queue[str | None] = queue.Queue()
@@ -216,6 +231,8 @@ class ExtensionWorker:
             self.proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
             pass
+        close_windows_job(self._job_handle)
+        self._job_handle = None
         shutil.rmtree(self._snapshot_root, ignore_errors=True)
 
 

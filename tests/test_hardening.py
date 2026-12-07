@@ -245,3 +245,19 @@ def test_stdout_printing_does_not_break_protocol(tmp_path):
         assert manager.run("sample_tool", "go") == {"ok": 1}
     finally:
         manager.close()
+
+def test_windows_extension_worker_is_assigned_to_job_object(tmp_path):
+    import os
+
+    manager = _isolated_manager(tmp_path, _hello("return 'job-limited'"))
+    try:
+        manager.load("sample_tool")
+        worker = manager._loaded["sample_tool"].worker
+        if os.name == "nt":
+            assert worker._job_handle
+        else:
+            assert worker._job_handle is None
+        assert manager.run("sample_tool", "go") == "job-limited"
+    finally:
+        manager.close()
+\n
