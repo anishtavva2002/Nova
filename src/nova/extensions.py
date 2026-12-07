@@ -18,7 +18,13 @@ from pathlib import Path
 from typing import Any
 
 from nova.architecture import Capability
-from nova.procutil import (assign_windows_job, close_windows_job, kill_tree,\n                           new_group_kwargs, scrubbed_env)
+from nova.procutil import (
+    assign_windows_job,
+    close_windows_job,
+    kill_tree,
+    new_group_kwargs,
+    scrubbed_env,
+)
 
 API_VERSION = 1
 _NAME = re.compile(r"^[a-z][a-z0-9_-]{1,47}$")
@@ -154,7 +160,7 @@ class ExtensionWorker:
             # OS-enforced Job Object before allowing any extension code to execute.
             self._job_handle = assign_windows_job(self.proc)
             assert self.proc.stdin is not None
-            self.proc.stdin.write("NOVA_WORKER_START\\n")
+            self.proc.stdin.write("NOVA_WORKER_START\n")
             self.proc.stdin.flush()
         except BaseException:
             if self.proc is not None:
