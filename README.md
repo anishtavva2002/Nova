@@ -58,6 +58,17 @@ Python 3.11+ is required. The setup script creates `.venv`, installs all Python 
     run tests <directory>
     approve run tests <directory>
 
+## Optional Neo4j code graph
+
+    graph status
+    graph rebuild <directory>
+    graph stats <directory>
+    graph defines <module-path> in <directory>
+    graph impact <module-path> in <directory>
+
+Off by default. Install `pip install -e ".[graph]"` and set `NOVA_NEO4J_PASSWORD` to enable it (local host
+only). See [docs/NEO4J.md](docs/NEO4J.md).
+
 ## Workflow commands
 
     workflow create inspect <directory>

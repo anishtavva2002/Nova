@@ -1,9 +1,32 @@
 # Neo4j and Nova (design note)
 
-Status: **proposal**. Nova does not use Neo4j today. Its stores are local SQLite files
-(`memory.py`, `workflows.py`, `extensions.py`) and a static AST index (`developer.py`). This note records
-where a graph database would help, a data model grounded in Nova's real schema, and the guard rails an
-integration must keep.
+Status: **code graph implemented in core** (`src/nova/graph.py`), optional and off by default. Workflow/audit
+provenance and notes/tasks (below) are still design only. Nova's stores remain local SQLite files
+(`memory.py`, `workflows.py`, `extensions.py`) plus a static AST index (`developer.py`); Neo4j is a derived
+read model built from that index.
+
+## Using it
+
+```
+pip install -e ".[graph]"                 # optional neo4j driver
+export NOVA_NEO4J_PASSWORD=...            # setting this is the opt-in; also NOVA_NEO4J_URI,
+                                          # NOVA_NEO4J_USER, NOVA_NEO4J_DATABASE
+nova --unified
+  graph status
+  graph rebuild <directory>               # index (no code executed) and replace this project's graph
+  graph stats <directory>
+  graph defines <module-path> in <directory>   # e.g. graph defines nova/execution.py in src
+  graph impact <module-path> in <directory>    # modules that transitively import it (depth 4)
+```
+
+Module paths are relative to the directory you pass. The graph holds `Project`, `Module`, `Class` and
+`Function` nodes with `CONTAINS`, `DEFINES`, `HAS_METHOD`, `CONTAINS_SYMBOL` and `IMPORTS` relationships;
+imports are resolved to project files only (standard library and third-party imports are ignored). Queries are
+fixed presets, so arbitrary Cypher is not accepted from the command line.
+
+The Neo4j backend is verified here with a fake driver and an in-memory implementation of the same presets; it
+has not been exercised against a live Neo4j server. Please run `graph rebuild` against a local instance and
+report anything unexpected.
 
 ## What Neo4j is
 
@@ -24,7 +47,7 @@ SQLite for simple tabular lookups.
 SQLite stays the system of record. Neo4j would be an **optional, derived read model** rebuilt from it, so
 Nova keeps working offline with zero extra services.
 
-## Proposed model
+## Data model
 
 Nodes: `Project(root)`, `Module(path)`, `Class(qualname)`, `Function(qualname)`, `Workflow(id, kind, status)`,
 `Step(position, action, capability)`, `Note(id)`, `Task(id, status)`, `Extension(name, digest)`,
@@ -67,23 +90,23 @@ docker run --name nova-neo4j -p 127.0.0.1:7474:7474 -p 127.0.0.1:7687:7687 \
 Bind to `127.0.0.1` only. Python access would use the official `neo4j` driver (`bolt://127.0.0.1:7687`),
 declared as an optional extra (`pip install -e ".[graph]"`), never a core dependency.
 
-## Integration rules (keep Nova's safety model)
+## Integration rules (enforced in the implementation)
 
 1. **Optional and offline-first.** Nova must start and pass tests with no Neo4j installed.
-2. **Capability-gated.** Add a dedicated capability (for example `graph.write`) that is denied by default,
-   and route all loads through `PermissionPolicy` like every other action.
-3. **Local only.** Default to loopback; never send project code or notes to a remote database unless the
-   user configures it explicitly.
+2. **Capability-gated.** `graph.read` and `graph.write` are denied by default and granted only when
+   `NOVA_NEO4J_PASSWORD` is set; every graph action goes through `PermissionPolicy` like any other action.
+3. **Local only.** Non-loopback hosts are refused unless `NOVA_NEO4J_ALLOW_REMOTE=1`. Only structure
+   metadata (paths, symbol names, line numbers) is stored, never source text.
 4. **Parameterized Cypher only.** Never build queries by string-formatting user text.
 5. **No secrets in the graph.** Do not mirror audit payloads or extension data; store identifiers only.
 6. **Credentials from the environment** (`NOVA_NEO4J_URI`, `NOVA_NEO4J_USER`, `NOVA_NEO4J_PASSWORD`), never
    from the repository or the audit log. Extensions get no direct access.
-7. **Rebuildable.** A `graph rebuild` command drops and recreates the derived graph from SQLite and the
-   AST index; nothing is authoritative in Neo4j.
+7. **Rebuildable.** `graph rebuild` deletes and recreates one project's subgraph from the AST index; nothing
+   is authoritative in Neo4j.
 
-## Suggested rollout
+## Remaining work
 
-1. A `GraphSink` interface with a no-op default and an in-memory test double.
-2. Exporter from `RepositoryIndexer` output to nodes and relationships (modules, symbols, imports).
-3. `graph rebuild`, `graph query <preset>` commands behind the new capability.
-4. Workflow and audit provenance, then notes and tasks.
+1. Workflow and audit provenance nodes (`Workflow`, `Step`, `Capability`).
+2. Notes and tasks, and links from notes to symbols.
+3. Call-graph edges (the index records definitions and imports only).
+4. Extension and capability grants as graph nodes.

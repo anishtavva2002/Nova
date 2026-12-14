@@ -26,6 +26,10 @@ arbitrary shell commands. This file states what it does and does not protect aga
   spawning, native-library loading and file writes outside `~/.nova/extension_data/<name>`
   unless the matching capability (`network.access`, `process.execute`, `filesystem.write`)
   was granted. The worker verifies the extension digest again before importing it.
+- **Optional Neo4j graph.** Disabled unless `NOVA_NEO4J_PASSWORD` is set. `graph.read`/`graph.write` are
+  separate capabilities, non-loopback servers are refused without `NOVA_NEO4J_ALLOW_REMOTE=1`, only fixed
+  parameterized Cypher is run, only structure metadata (never source text) is stored, and driver errors
+  are reported without credentials. This is the one place Nova's core opens a network connection.
 - **Audit log.** Extension payloads are never written to the audit log.
 
 ## What Nova does NOT protect against
