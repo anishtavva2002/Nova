@@ -3,10 +3,11 @@ import json
 import re
 
 from nova.app import NovaApp
-from nova.architecture import ExecutionReport
+from nova.architecture import Capability, ExecutionReport
 from nova.execution import ActionExecutor, PermissionPolicy
 from nova.extensions import ExtensionManager
 from nova.formatting import FORMATTERS
+from nova.graph import sink_from_environment
 from nova.planning import Planner
 from nova.workflows import WorkflowManager, WorkflowStore
 
@@ -17,7 +18,14 @@ class NovaEngine:
                  workflow_manager: WorkflowManager | None = None) -> None:
         self.personal = personal_app or NovaApp()
         self.planner = Planner()
-        self.executor = executor or ActionExecutor(PermissionPolicy())
+        self.graph_problem: str | None = None
+        if executor is None:
+            graph, self.graph_problem = sink_from_environment()
+            granted = set(PermissionPolicy.DEFAULT_GRANTED)
+            if graph is not None:  # configuring Neo4j is the explicit opt-in
+                granted |= {Capability.GRAPH_READ, Capability.GRAPH_WRITE}
+            executor = ActionExecutor(PermissionPolicy(granted), graph=graph)
+        self.executor = executor
         self.workflows = workflow_manager or WorkflowManager(
             self.executor, WorkflowStore()
         )
@@ -37,6 +45,9 @@ class NovaEngine:
         plan = self.planner.build(raw)
         if plan is None:
             return self.personal.handle(raw).message
+        if (self.graph_problem and self.executor.graph is None
+                and any(step.action.startswith("graph.") for step in plan.steps)):
+            return f"Neo4j graph is disabled: {self.graph_problem}"
         report = self.executor.execute(plan)
         self.personal.memory.audit("unified_action", f"{plan.domain.value}: {plan.goal}; success={report.success}")
         return self._format(report)

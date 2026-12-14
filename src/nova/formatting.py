@@ -93,7 +93,38 @@ def _tests_run(data: dict[str, Any]) -> list[str]:
     return lines
 
 
+def _graph_status(data: dict[str, Any]) -> list[str]:
+    return [f"Backend: {data['backend']}"]
+
+
+def _graph_rebuild(data: dict[str, Any]) -> list[str]:
+    lines = [f"Nodes: {data['nodes']}; relationships: {data['relationships']}",
+             "Source of truth is unchanged; the graph is derived and can be rebuilt at any time.",
+             "No project code was executed."]
+    if data.get("truncated"):
+        lines.append("Index limit reached (500 Python files); the graph is partial.")
+    return lines
+
+
+def _graph_stats(data: dict[str, Any]) -> list[str]:
+    return (["Nodes: " + (", ".join(f"{r['label']}={r['count']}" for r in data["nodes"]) or "none (run graph rebuild)")]
+            + ["Relationships: " + (", ".join(f"{r['type']}={r['count']}" for r in data["relationships"]) or "none")])
+
+
+def _graph_defines(data: dict[str, Any]) -> list[str]:
+    return [f"{row['kind']} {row['qualname']} (line {row['line']})" for row in data["rows"]]
+
+
+def _graph_impact(data: dict[str, Any]) -> list[str]:
+    return [row["path"] for row in data["rows"]]
+
+
 FORMATTERS: dict[str, Formatter] = {
+    "graph.status": _graph_status,
+    "graph.rebuild": _graph_rebuild,
+    "graph.stats": _graph_stats,
+    "graph.defines": _graph_defines,
+    "graph.impact": _graph_impact,
     "system.info": _system_info,
     "files.list": _files_list,
     "files.find": _files_find,

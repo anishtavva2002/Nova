@@ -11,20 +11,28 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from nova.architecture import ActionOutcome, ActionPlan, ExecutionReport
+from nova.architecture import ActionOutcome, ActionPlan, Capability, ExecutionReport
 from nova.developer import RepositoryIndexer, preview_pytest
+from nova.graph import NOT_CONFIGURED, GraphSink, build_graph
 from nova.policy import PermissionPolicy
 from nova.procutil import kill_tree, new_group_kwargs, scrubbed_env
 
 __all__ = ["ActionExecutor", "PermissionPolicy"]
+
+BLOCK_HINTS = {
+    Capability.GRAPH_READ: " (the optional Neo4j graph is not configured; see docs/NEO4J.md)",
+    Capability.GRAPH_WRITE: " (the optional Neo4j graph is not configured; see docs/NEO4J.md)",
+}
+
 
 class ActionExecutor:
     SKIP_DIRS = RepositoryIndexer.SKIP_DIRS
     TEST_TIMEOUT_SECONDS = 60
     MAX_TEST_OUTPUT = 12000
 
-    def __init__(self, policy: PermissionPolicy | None = None) -> None:
+    def __init__(self, policy: PermissionPolicy | None = None, graph: GraphSink | None = None) -> None:
         self.policy = policy or PermissionPolicy()
+        self.graph = graph
         self.indexer = RepositoryIndexer()
         self._handlers: dict[str, Callable[[dict[str, Any]], ActionOutcome]] = {
             "system.info": self._system_info,
@@ -36,6 +44,11 @@ class ActionExecutor:
             "developer.explain": self._developer_explain,
             "tests.preview": self._tests_preview,
             "tests.run": self._tests_run,
+            "graph.status": self._graph_status,
+            "graph.rebuild": self._graph_rebuild,
+            "graph.stats": self._graph_stats,
+            "graph.defines": self._graph_defines,
+            "graph.impact": self._graph_impact,
         }
 
     # ---- public API -------------------------------------------------------------------
@@ -48,11 +61,11 @@ class ActionExecutor:
         outcomes: list[ActionOutcome] = []
         for step in plan.steps:
             if not self.policy.allows(step.capability):
-                outcomes.append(ActionOutcome(False, f"Blocked by policy: {step.capability.value}"))
+                outcomes.append(ActionOutcome(False, f"Blocked by policy: {step.capability.value}{BLOCK_HINTS.get(step.capability, '')}"))
                 return ExecutionReport(plan, outcomes, blocked=True)
             try:
                 outcomes.append(self._dispatch(step.action, step.arguments))
-            except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
                 outcomes.append(ActionOutcome(False, f"Action failed safely: {exc}"))
                 return ExecutionReport(plan, outcomes)
         return ExecutionReport(plan, outcomes)
@@ -184,3 +197,41 @@ class ActionExecutor:
              "output_truncated": len(output) > self.MAX_TEST_OUTPUT,
              "timeout_seconds": self.TEST_TIMEOUT_SECONDS, "execution_performed": True,
              "environment": "scrubbed (credentials withheld)"})
+
+    # ---- optional Neo4j graph ---------------------------------------------------------
+
+    def _sink(self) -> GraphSink:
+        if self.graph is None:
+            raise ValueError(NOT_CONFIGURED)
+        return self.graph
+
+    def _graph_status(self, args: dict) -> ActionOutcome:
+        sink = self._sink()
+        sink.ping()
+        return ActionOutcome(True, f"Graph backend '{sink.name}' is reachable.", {"backend": sink.name})
+
+    def _graph_rebuild(self, args: dict) -> ActionOutcome:
+        sink = self._sink()
+        root = self.resolve_directory(args["path"])
+        index = self.indexer.index(root, include_graph_data=True)
+        counts = sink.rebuild(str(root), build_graph(index, str(root)))
+        return ActionOutcome(True, f"Rebuilt the code graph for {root}.", {
+            "root": str(root), **counts, "python_file_count": index["python_file_count"],
+            "truncated": index["truncated"], "execution_performed": False})
+
+    def _graph_stats(self, args: dict) -> ActionOutcome:
+        root = self.resolve_directory(args["path"])
+        data = self._sink().stats(str(root))
+        return ActionOutcome(True, f"Graph summary for {root}.", {"root": str(root), **data})
+
+    def _graph_defines(self, args: dict) -> ActionOutcome:
+        root = self.resolve_directory(args["path"])
+        rows = self._sink().defines(str(root), args["module"])
+        return ActionOutcome(True, f"{len(rows)} symbol(s) defined in {args['module']}.",
+                             {"module": args["module"], "rows": rows})
+
+    def _graph_impact(self, args: dict) -> ActionOutcome:
+        root = self.resolve_directory(args["path"])
+        rows = self._sink().impact(str(root), args["module"])
+        return ActionOutcome(True, f"{len(rows)} module(s) transitively import {args['module']}.",
+                             {"module": args["module"], "rows": rows})

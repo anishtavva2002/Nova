@@ -18,7 +18,9 @@ class RepositoryIndexer:
     MAX_FILES = 500
     MAX_FILE_BYTES = 1_000_000
 
-    def index(self, directory: str | Path) -> dict[str, Any]:
+    MAX_IMPORTS = 20000
+
+    def index(self, directory: str | Path, include_graph_data: bool = False) -> dict[str, Any]:
         root = self._root(directory)
         python_files: list[Path] = []
         for current, dirs, names in os.walk(root, followlinks=False):
@@ -37,6 +39,7 @@ class RepositoryIndexer:
                 break
 
         symbols: list[dict[str, Any]] = []
+        imports: list[dict[str, Any]] = []
         modules: list[str] = []
         parse_errors: list[str] = []
         for path in python_files:
@@ -49,10 +52,12 @@ class RepositoryIndexer:
                 source = path.read_text(encoding="utf-8-sig")
                 tree = ast.parse(source, filename=relative)
                 symbols.extend(self._symbols(tree, relative))
+                if include_graph_data and len(imports) < self.MAX_IMPORTS:
+                    imports.extend(self._imports(tree, relative))
             except (OSError, UnicodeError, SyntaxError) as exc:
                 parse_errors.append(f"{relative}: {type(exc).__name__}")
 
-        return {
+        result = {
             "root": str(root),
             "python_file_count": len(python_files),
             "truncated": len(python_files) >= self.MAX_FILES,
@@ -62,6 +67,10 @@ class RepositoryIndexer:
             "symbols": symbols,
             "parse_issues": parse_errors[:50],
         }
+        if include_graph_data:
+            result["module_paths"] = modules
+            result["imports"] = imports[: self.MAX_IMPORTS]
+        return result
 
     def find_symbol(self, directory: str | Path, name: str) -> dict[str, Any]:
         if not name or len(name) > 120:
@@ -120,6 +129,18 @@ class RepositoryIndexer:
         if not root.exists() or not root.is_dir():
             raise ValueError(f"Expected an existing project directory: {root}")
         return root
+
+    @staticmethod
+    def _imports(tree: ast.AST, relative: str) -> list[dict[str, Any]]:
+        found: list[dict[str, Any]] = []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                found.extend({"file": relative, "module": alias.name, "names": [], "level": 0}
+                             for alias in node.names)
+            elif isinstance(node, ast.ImportFrom):
+                found.append({"file": relative, "module": node.module or "",
+                              "names": [alias.name for alias in node.names], "level": node.level})
+        return found
 
     @staticmethod
     def _symbols(tree: ast.AST, relative: str) -> list[dict[str, Any]]:

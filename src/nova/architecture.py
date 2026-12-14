@@ -19,6 +19,8 @@ class Capability(str, Enum):
     FILESYSTEM_WRITE = "filesystem.write"
     PROCESS_EXECUTE = "process.execute"
     NETWORK_ACCESS = "network.access"
+    GRAPH_READ = "graph.read"
+    GRAPH_WRITE = "graph.write"
 
 
 @dataclass(frozen=True)
