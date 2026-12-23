@@ -12,11 +12,13 @@ class MemoryRetriever:
         self.max_candidates = max(1, min(int(max_candidates), 100))
 
     def retrieve(self, query: str, *, max_items: int = 20,
-                 include_sensitive: bool = False) -> dict:
+                 include_sensitive: bool = False,
+                 include_untrusted: bool = False) -> dict:
         max_items = max(1, min(int(max_items), 50))
         facts = self.graph.search_facts(
             query, limit=min(self.max_candidates, max_items),
             include_sensitive=include_sensitive,
+            include_untrusted=include_untrusted,
         )
         relationships = []
         seen_subjects = set()
@@ -30,6 +32,7 @@ class MemoryRetriever:
             relationships.extend(self.graph.related(
                 fact.subject_id, depth=self.max_depth, limit=remaining,
                 include_sensitive=include_sensitive,
+                include_untrusted=include_untrusted,
             ))
         return {
             "query": query,
