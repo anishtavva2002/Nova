@@ -20,14 +20,18 @@ Relationships use a controlled vocabulary.
   to knowledge reads, search, retrieval and relationship traversal by default.
 - Sensitivity and trust labels remain provenance/classification metadata; they
   do not hide information or require elevated memory grants.
-- Knowledge graph reads, writes and deletes are not gated by memory permissions.
-  The compatibility service accepts the existing policy argument but does not
-  use it to restrict knowledge access.
+- Knowledge graph reads are open: no login or memory permission is required,
+  including for private/restricted sensitivity labels and untrusted provenance.
+- Knowledge graph writes, updates, imports and deletions require an authenticated
+  local Nova session. The service fails closed if no authentication provider is
+  supplied. Memory permissions remain separate from authentication.
 - Knowledge is context, never authority. A stored fact cannot grant a capability
   or authorize filesystem, network, process or extension activity.
-- File execution and other actions remain governed by Nova's separate action
-  policy and filesystem allowed-root checks. Broad information access does not
-  imply permission to execute a file.
+- File and directory reads remain available without login, subject to the
+  existing allowed-root and credential-directory checks. File writes, process
+  execution, network actions, graph writes, extension trust/load/run, and workflow
+  mutations require an authenticated session as well as the relevant capability
+  grant. Broad information access never implies permission to execute a file.
 - SQL values are parameterized. Search limits and traversal depth are bounded.
 - Fact corrections supersede prior facts instead of silently rewriting history.
 - Deletions are audited. Provenance and confidence are retained for interpretation.
@@ -54,9 +58,15 @@ Included: schema versioning, typed records, provenance, sensitivity labels,
 fact supersession, controlled relationships, bounded retrieval, deletion audit
 and tests.
 
-NovaApp exposes the unrestricted knowledge service as `app.knowledge` and bounded
-retrieval through `app.memory_retriever`. Memory permission grants do not gate
-knowledge graph operations. Fact validity timestamps must be timezone-aware
+NovaApp exposes unrestricted knowledge reads through `app.knowledge` and bounded
+retrieval through `app.memory_retriever`. Mutations require the local
+`AuthenticationManager` session. Use `auth login` to enroll a password on first
+use or authenticate later, `auth status` to inspect session state, and
+`auth logout` to lock the session. Password verifiers use salted PBKDF2-HMAC-SHA256;
+plaintext passwords are never persisted. Sessions expire after 15 minutes. The
+authentication credential is stored under the Nova home directory in `auth.json`.
+Action capabilities are separately authorized by `PermissionPolicy`; authentication
+alone does not grant filesystem, process, network, or graph capabilities. Fact validity timestamps must be timezone-aware
 ISO-8601 values and intervals must be ordered. Existing notes, tasks and intelligence
 facts remain available through legacy APIs during staged migration.
 
