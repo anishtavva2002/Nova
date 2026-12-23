@@ -420,8 +420,8 @@ class KnowledgeGraph:
         return actual_id
 
     def search_facts(self, query: str, *, limit: int = 20,
-                     include_sensitive: bool = False,
-                     include_untrusted: bool = False) -> list[MemoryFact]:
+                     include_sensitive: bool = True,
+                     include_untrusted: bool = True) -> list[MemoryFact]:
         query = query.strip()
         if not query:
             return []
@@ -451,8 +451,8 @@ class KnowledgeGraph:
         ) for r in rows]
 
     def related(self, node_id: str, *, depth: int = 1, limit: int = 20,
-                include_sensitive: bool = False,
-                include_untrusted: bool = False) -> list[MemoryRelationship]:
+                include_sensitive: bool = True,
+                include_untrusted: bool = True) -> list[MemoryRelationship]:
         depth = max(1, min(int(depth), 3))
         limit = max(1, min(int(limit), 100))
         visited = {node_id}
