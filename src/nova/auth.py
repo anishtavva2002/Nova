@@ -57,7 +57,8 @@ class AuthenticationManager:
     def enroll(self, password: str, confirmation: str) -> None:
         if self.is_configured:
             raise AuthenticationError("Authentication is already configured.")
-        if not isinstance(password, str) or len(password) < self.MIN_PASSWORD_LENGTH:
+        if (not isinstance(password, str) or not isinstance(confirmation, str)
+                or len(password) < self.MIN_PASSWORD_LENGTH):
             raise ValueError(
                 f"Password must contain at least {self.MIN_PASSWORD_LENGTH} characters."
             )
@@ -101,6 +102,8 @@ class AuthenticationManager:
         self._session_expires_at = time.monotonic() + self.session_ttl_seconds
 
     def authenticate(self, password: str) -> bool:
+        if not isinstance(password, str):
+            return False
         now = time.monotonic()
         if now < self._locked_until:
             raise AuthenticationError("Authentication temporarily locked. Try again later.")
