@@ -1,8 +1,8 @@
 from nova.config import NovaConfig
 from nova.context import SessionContext
 from nova.intent import IntentParser
-from nova.learning import LearningEngine
 from nova.knowledge import KnowledgeGraph, MemoryRetriever
+from nova.learning import LearningEngine
 from nova.memory import MemoryStore
 from nova.models import SkillResult
 from nova.policy import PolicyGate
