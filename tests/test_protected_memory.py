@@ -83,3 +83,14 @@ def test_protected_service_does_not_expose_raw_graph_as_public_attribute(tmp_pat
     graph, _, _, _, _ = seed_graph(tmp_path)
     service = ProtectedMemoryService(graph, PolicyGate())
     assert not hasattr(service, "graph")
+
+
+def test_nova_app_routes_memory_access_through_policy(tmp_path, monkeypatch):
+    from nova.app import NovaApp
+
+    monkeypatch.setenv("NOVA_HOME", str(tmp_path))
+    app = NovaApp()
+    assert app.knowledge.path == app.config.database_path
+    app.policy.granted.remove(Permission.MEMORY_READ)
+    with pytest.raises(PermissionError, match="memory.read"):
+        app.knowledge.search_facts("anything")
