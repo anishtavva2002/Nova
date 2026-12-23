@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from nova.auth import AuthenticationManager
+from nova.auth import AuthenticationManager
 from nova.knowledge.repository import KnowledgeGraph
 from nova.knowledge.retrieval import MemoryRetriever
 
