@@ -69,6 +69,15 @@ class ProtectedMemoryService:
             source_id=source_id, confidence=confidence,
         )
 
+    def validate_legacy_record(self, **kwargs) -> None:
+        """Validate a proposed migration record without writing to memory."""
+        self.__graph.validate_legacy_record(**kwargs)
+
+    def import_legacy_record(self, **kwargs):
+        """Write one legacy record atomically after checking memory-write policy."""
+        self._require(Permission.MEMORY_WRITE)
+        return self.__graph.import_legacy_record(**kwargs)
+
     def get_node(self, node_id: str, *, include_sensitive: bool = False):
         self._check_read_options(include_sensitive=include_sensitive, include_untrusted=False)
         node = self.__graph.get_node(node_id)
