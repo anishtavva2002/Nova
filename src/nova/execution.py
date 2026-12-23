@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from nova.architecture import ActionOutcome, ActionPlan, Capability, ExecutionReport
+from nova.auth import AuthenticationManager
 from nova.developer import RepositoryIndexer, preview_pytest
 from nova.graph import NOT_CONFIGURED, GraphSink, build_graph
 from nova.policy import PermissionPolicy
@@ -30,8 +31,20 @@ class ActionExecutor:
     TEST_TIMEOUT_SECONDS = 60
     MAX_TEST_OUTPUT = 12000
 
-    def __init__(self, policy: PermissionPolicy | None = None, graph: GraphSink | None = None) -> None:
+    AUTHENTICATED_CAPABILITIES = frozenset({
+        Capability.FILESYSTEM_WRITE, Capability.PROCESS_EXECUTE,
+        Capability.NETWORK_ACCESS, Capability.GRAPH_WRITE,
+    })
+
+    def __init__(
+        self,
+        policy: PermissionPolicy | None = None,
+        graph: GraphSink | None = None,
+        *,
+        authenticator: AuthenticationManager | None = None,
+    ) -> None:
         self.policy = policy or PermissionPolicy()
+        self.authenticator = authenticator
         self.graph = graph
         self.indexer = RepositoryIndexer()
         self._handlers: dict[str, Callable[[dict[str, Any]], ActionOutcome]] = {
@@ -60,6 +73,12 @@ class ActionExecutor:
             ], blocked=True)
         outcomes: list[ActionOutcome] = []
         for step in plan.steps:
+            if step.capability in self.AUTHENTICATED_CAPABILITIES:
+                if self.authenticator is None or not self.authenticator.is_authenticated:
+                    outcomes.append(ActionOutcome(
+                        False, "Authentication required. Use 'auth login' before this action."
+                    ))
+                    return ExecutionReport(plan, outcomes, blocked=True)
             if not self.policy.allows(step.capability):
                 outcomes.append(ActionOutcome(False, f"Blocked by policy: {step.capability.value}{BLOCK_HINTS.get(step.capability, '')}"))
                 return ExecutionReport(plan, outcomes, blocked=True)
