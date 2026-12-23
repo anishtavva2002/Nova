@@ -24,8 +24,13 @@ class NovaEngine:
             granted = set(PermissionPolicy.DEFAULT_GRANTED)
             if graph is not None:  # configuring Neo4j is the explicit opt-in
                 granted |= {Capability.GRAPH_READ, Capability.GRAPH_WRITE}
-            executor = ActionExecutor(PermissionPolicy(granted), graph=graph)
+            executor = ActionExecutor(
+                PermissionPolicy(granted), graph=graph,
+                authenticator=self.personal.authenticator,
+            )
         self.executor = executor
+        if self.executor.authenticator is None:
+            self.executor.authenticator = self.personal.authenticator
         self.workflows = workflow_manager or WorkflowManager(
             self.executor, WorkflowStore()
         )
@@ -52,6 +57,9 @@ class NovaEngine:
         self.personal.memory.audit("unified_action", f"{plan.domain.value}: {plan.goal}; success={report.success}")
         return self._format(report)
 
+    def _require_authentication(self) -> None:
+        self.personal.authenticator.require_authenticated()
+
     def _handle_extensions(self, text: str) -> str | None:
         if not text.casefold().startswith("extensions "):
             return None
@@ -74,6 +82,8 @@ class NovaEngine:
                         f"Entrypoint: {item.entrypoint}\nRequested: {', '.join(item.requested_capabilities) or 'none'}\n"
                         f"Granted: {', '.join(sorted(grants)) if grants else 'none'}\n"
                         "Extensions run in a restricted worker process (no network, no process spawning, writes only to their data folder unless granted), but are not a hardened sandbox. Review source before loading.")
+            if action in {"trust", "revoke", "load", "run"}:
+                self._require_authentication()
             if action == "trust" and len(parts) == 4:
                 grants = {x.strip() for x in parts[3].split(",") if x.strip()}
                 self.extensions.trust(parts[2], grants)
@@ -99,6 +109,7 @@ class NovaEngine:
     def _handle_workflow(self, text: str) -> str | None:
         match = re.fullmatch(r"workflow create (inspect|test) (.+)", text, re.IGNORECASE)
         if match:
+            self._require_authentication()
             workflow_id = self.workflows.create(match.group(1).casefold(), match.group(2).strip())
             workflow = self.workflows.store.get(workflow_id)
             lines = [f"Created workflow {workflow_id}: {workflow['name']}", "Planned steps:"]
@@ -108,12 +119,14 @@ class NovaEngine:
             return "\n".join(lines)
         match = re.fullmatch(r"workflow approve ([a-f0-9]{12})", text, re.IGNORECASE)
         if match:
+            self._require_authentication()
             workflow_id = match.group(1).lower()
             if not self.workflows.approve(workflow_id):
                 return "Approval was not recorded. Check the workflow ID and ensure it is an unfinished test workflow."
             return f"Workflow {workflow_id} approved. Run it with: workflow run {workflow_id}"
         match = re.fullmatch(r"workflow (run|resume) ([a-f0-9]{12})", text, re.IGNORECASE)
         if match:
+            self._require_authentication()
             workflow_id = match.group(2).lower()
             result = self.workflows.run(workflow_id, resume=match.group(1).casefold() == "resume")
             return self._format_workflow(result)
