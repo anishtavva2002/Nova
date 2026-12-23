@@ -22,6 +22,7 @@ _NODE_TYPES = {
     "concept", "organization", "workflow", "event", "document",
 }
 _SENSITIVITY = {"public", "internal", "private", "restricted"}
+_SENSITIVITY_RANK = {"public": 0, "internal": 1, "private": 2, "restricted": 3}
 _TRUST = {"user", "approved", "tool", "inferred", "untrusted"}
 _RELATION = {
     "BELONGS_TO", "USES", "DEPENDS_ON", "CREATED_BY", "RELATED_TO",
@@ -178,6 +179,7 @@ class KnowledgeGraph:
             raise ValueError("Unsupported source trust level.")
         if source_reference is not None:
             source_reference = _clean(source_reference, "Source reference", 1000)
+            _check_secret(source_reference)
         source_id = str(uuid.uuid4())
         with self._connect() as db:
             db.execute(
@@ -198,6 +200,7 @@ class KnowledgeGraph:
         if metadata is not None and not isinstance(metadata, dict):
             raise ValueError("Node metadata must be a dictionary.")
         metadata_json = json.dumps(metadata or {}, ensure_ascii=False, sort_keys=True)
+        _check_secret(metadata_json)
         if len(metadata_json) > 8000:
             raise ValueError("Node metadata exceeds 8000 characters.")
         node_id, stamp = str(uuid.uuid4()), _now()
@@ -247,6 +250,8 @@ class KnowledgeGraph:
             level = sensitivity or subject["sensitivity"]
             if level not in _SENSITIVITY:
                 raise ValueError("Unsupported sensitivity level.")
+            if _SENSITIVITY_RANK[level] < _SENSITIVITY_RANK[subject["sensitivity"]]:
+                raise ValueError("A fact cannot be less sensitive than its subject node.")
             if supersedes_fact_id:
                 prior = db.execute("SELECT subject_id FROM kg_facts WHERE id=?",
                                    (supersedes_fact_id,)).fetchone()
@@ -291,12 +296,14 @@ class KnowledgeGraph:
         return actual_id
 
     def search_facts(self, query: str, *, limit: int = 20,
-                     include_sensitive: bool = False) -> list[MemoryFact]:
+                     include_sensitive: bool = False,
+                     include_untrusted: bool = False) -> list[MemoryFact]:
         query = query.strip()
         if not query:
             return []
         limit = max(1, min(int(limit), 100))
         sensitivity_clause = "" if include_sensitive else "AND f.sensitivity IN ('public','internal')"
+        trust_clause = "" if include_untrusted else "AND s.trust_level != 'untrusted'"
         with self._connect() as db:
             rows = db.execute(f"""
                 SELECT f.*, n.canonical_name, s.source_type, s.trust_level
@@ -305,11 +312,13 @@ class KnowledgeGraph:
                 JOIN kg_sources s ON s.id=f.source_id
                 WHERE (n.name_key LIKE ? ESCAPE '\\' OR f.predicate LIKE ? ESCAPE '\\'
                     OR f.object_value LIKE ? ESCAPE '\\')
+                    AND f.valid_from <= ?
                     AND (f.valid_until IS NULL OR f.valid_until > ?)
                     {sensitivity_clause}
+                    {trust_clause}
                 ORDER BY f.confidence DESC, f.created_at DESC LIMIT ?
             """, (_like(query.casefold()), _like(query.casefold()), _like(query),
-                  _now(), limit)).fetchall()
+                  _now(), _now(), limit)).fetchall()
         return [MemoryFact(
             r["id"], r["subject_id"], r["canonical_name"], r["predicate"], r["object_value"],
             r["source_id"], r["source_type"], r["trust_level"], float(r["confidence"]),
@@ -318,12 +327,14 @@ class KnowledgeGraph:
         ) for r in rows]
 
     def related(self, node_id: str, *, depth: int = 1, limit: int = 20,
-                include_sensitive: bool = False) -> list[MemoryRelationship]:
+                include_sensitive: bool = False,
+                include_untrusted: bool = False) -> list[MemoryRelationship]:
         depth = max(1, min(int(depth), 3))
         limit = max(1, min(int(limit), 100))
         visited = {node_id}
         frontier = {node_id}
         found: list[MemoryRelationship] = []
+        seen_edges: set[str] = set()
         with self._connect() as db:
             for _ in range(depth):
                 if not frontier or len(found) >= limit:
@@ -333,18 +344,23 @@ class KnowledgeGraph:
                     "AND src.sensitivity IN ('public','internal') "
                     "AND dst.sensitivity IN ('public','internal')"
                 )
+                trust_clause = "" if include_untrusted else "AND s.trust_level != 'untrusted'"
                 rows = db.execute(f"""
-                    SELECT e.*, src.sensitivity AS src_sensitivity,
-                           dst.sensitivity AS dst_sensitivity
+                    SELECT e.*, s.trust_level
                     FROM kg_edges e
                     JOIN kg_nodes src ON src.id=e.source_node_id
                     JOIN kg_nodes dst ON dst.id=e.target_node_id
+                    JOIN kg_sources s ON s.id=e.source_id
                     WHERE (e.source_node_id IN ({placeholders}) OR e.target_node_id IN ({placeholders}))
                     {sensitivity_clause}
-                    ORDER BY e.created_at DESC LIMIT ?
-                """, (*frontier, *frontier, limit - len(found))).fetchall()
+                    {trust_clause}
+                    ORDER BY e.created_at DESC LIMIT 200
+                """, (*frontier, *frontier)).fetchall()
                 next_frontier: set[str] = set()
                 for row in rows:
+                    if row["id"] in seen_edges:
+                        continue
+                    seen_edges.add(row["id"])
                     found.append(MemoryRelationship(
                         row["id"], row["source_node_id"], row["target_node_id"],
                         row["relation_type"], row["source_id"], float(row["confidence"]),
