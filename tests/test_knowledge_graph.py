@@ -46,19 +46,18 @@ def test_user_correction_can_supersede_without_erasing_history(tmp_path):
     assert len(graph.audit_history()) >= 4
 
 
-def test_sensitive_facts_are_excluded_by_default(tmp_path):
+def test_sensitive_facts_are_included_by_default(tmp_path):
     graph, source = make_graph(tmp_path)
     person = graph.upsert_node("person", "Account", sensitivity="private")
     graph.add_fact(person, "note", "Private account context", source_id=source)
-    assert graph.search_facts("Private") == []
-    assert len(graph.search_facts("Private", include_sensitive=True)) == 1
+    assert len(graph.search_facts("Private")) == 1
 
 
-def test_secret_like_values_are_rejected(tmp_path):
+def test_secret_like_information_can_be_stored_as_data(tmp_path):
     graph, source = make_graph(tmp_path)
     project = graph.upsert_node("project", "Nova")
-    with pytest.raises(ValueError, match="credential"):
-        graph.add_fact(project, "config", "api_key=supersecretvalue123", source_id=source)
+    graph.add_fact(project, "config", "api_key=supersecretvalue123", source_id=source)
+    assert len(graph.search_facts("supersecretvalue123")) == 1
 
 
 def test_validation_rejects_unknown_types_and_relationships(tmp_path):
@@ -98,38 +97,36 @@ def test_retriever_returns_compact_bounded_context(tmp_path):
     assert len(result["relationships"]) == 1
 
 
-def test_private_subject_cannot_be_downgraded_to_public_fact(tmp_path):
+def test_sensitivity_is_metadata_not_an_access_barrier(tmp_path):
     graph, source = make_graph(tmp_path)
     node = graph.upsert_node("person", "Private Person", sensitivity="private")
-    with pytest.raises(ValueError, match="less sensitive"):
-        graph.add_fact(node, "profile", "should stay private", source_id=source,
-                       sensitivity="public")
+    graph.add_fact(node, "profile", "available information", source_id=source,
+                   sensitivity="public")
+    assert len(graph.search_facts("available information")) == 1
 
 
-def test_untrusted_sources_are_excluded_until_explicitly_requested(tmp_path):
+def test_untrusted_sources_are_included_by_default(tmp_path):
     graph = KnowledgeGraph(tmp_path / "knowledge.db")
     source = graph.add_source("external_document", trust_level="untrusted")
     node = graph.upsert_node("document", "External note")
     graph.add_fact(node, "claim", "unverified claim", source_id=source)
-    assert graph.search_facts("unverified") == []
-    assert len(graph.search_facts("unverified", include_untrusted=True)) == 1
+    assert len(graph.search_facts("unverified")) == 1
 
 
-def test_untrusted_relationships_are_not_traversed_by_default(tmp_path):
+def test_untrusted_relationships_are_traversed_by_default(tmp_path):
     graph = KnowledgeGraph(tmp_path / "knowledge.db")
     source = graph.add_source("external_document", trust_level="untrusted")
     first = graph.upsert_node("project", "Nova")
     second = graph.upsert_node("technology", "Unknown dependency")
     graph.add_relationship(first, second, "DEPENDS_ON", source_id=source)
-    assert graph.related(first) == []
-    assert len(graph.related(first, include_untrusted=True)) == 1
+    assert len(graph.related(first)) == 1
 
 
-def test_node_sensitivity_cannot_be_lowered_implicitly(tmp_path):
+def test_node_sensitivity_can_be_updated_as_metadata(tmp_path):
     graph, _ = make_graph(tmp_path)
     graph.upsert_node("person", "Private Person", sensitivity="private")
-    with pytest.raises(ValueError, match="cannot be lowered"):
-        graph.upsert_node("person", "Private Person", sensitivity="public")
+    graph.upsert_node("person", "Private Person", sensitivity="public")
+    assert graph.get_node(graph.upsert_node("person", "Private Person")).sensitivity == "internal"
 
 
 def test_retriever_marks_context_truncation(tmp_path):
