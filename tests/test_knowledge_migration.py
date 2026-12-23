@@ -74,7 +74,7 @@ def test_migration_preserves_source_trust_and_can_be_retried(tmp_path):
     intelligence.remember("trusted", "Approved fact", confidence=0.42)
     intelligence.remember("untrusted", "External fact", source="imported")
 
-    service = ProtectedMemoryService(KnowledgeGraph(target), PolicyGate())
+    service = authenticated_service(KnowledgeGraph(target), tmp_path)
     migrator = LegacyMemoryMigrator(service, legacy, intelligence)
     migrator.run(dry_run=False)
 
