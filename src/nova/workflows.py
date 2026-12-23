@@ -205,15 +205,23 @@ class WorkflowManager:
         self.executor = executor
         self.store = store or WorkflowStore()
 
+    def _require_authentication(self) -> None:
+        if self.executor.authenticator is None:
+            raise PermissionError("Authentication is required for workflow operations.")
+        self.executor.authenticator.require_authenticated()
+
     def create(self, kind: str, root: str | Path) -> str:
+        self._require_authentication()
         # Validate the root before persisting a workflow.
         self.executor.resolve_directory(root)
         return self.store.create(kind, root)
 
     def approve(self, workflow_id: str) -> bool:
+        self._require_authentication()
         return self.store.approve(workflow_id)
 
     def run(self, workflow_id: str, resume: bool = False) -> dict[str, Any]:
+        self._require_authentication()
         workflow = self.store.get(workflow_id)
         if workflow is None:
             raise ValueError(f"Workflow not found: {workflow_id}")

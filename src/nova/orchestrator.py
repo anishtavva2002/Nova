@@ -34,7 +34,9 @@ class NovaEngine:
         self.workflows = workflow_manager or WorkflowManager(
             self.executor, WorkflowStore()
         )
-        self.extensions = ExtensionManager(self.personal.config.home)
+        self.extensions = ExtensionManager(
+            self.personal.config.home, authenticator=self.personal.authenticator
+        )
 
     def handle(self, text: str) -> str:
         raw = text.strip()

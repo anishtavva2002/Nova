@@ -2,7 +2,14 @@ import json
 
 import pytest
 
+from nova.auth import AuthenticationManager
 from nova.extensions import ExtensionManager
+
+
+def make_manager(home):
+    auth = AuthenticationManager(home / "auth.json")
+    auth.enroll("correct horse battery staple", "correct horse battery staple")
+    return ExtensionManager(home, authenticator=auth)
 
 
 def make_extension(home, body=None):
@@ -32,12 +39,12 @@ def test_discovery_does_not_import_code(tmp_path):
 def test_untrusted_extension_cannot_load(tmp_path):
     make_extension(tmp_path)
     with pytest.raises(PermissionError):
-        ExtensionManager(tmp_path).load("sample_tool")
+        make_manager(tmp_path).load("sample_tool")
 
 
 def test_trusted_extension_registers_and_runs(tmp_path):
     make_extension(tmp_path)
-    manager = ExtensionManager(tmp_path)
+    manager = make_manager(tmp_path)
     manager.trust("sample_tool", {"personal"})
     assert [x.command_id for x in manager.load("sample_tool")] == ["hello"]
     assert manager.run("sample_tool", "hello", {"name": "Nova"}) == {"message": "hello Nova"}
@@ -86,3 +93,11 @@ def test_revoke_unloads_and_removes_trust(tmp_path):
     assert manager.commands("sample_tool") == ()
     with pytest.raises(PermissionError):
         manager.load("sample_tool")
+
+
+
+def test_extension_mutations_fail_closed_without_authentication(tmp_path):
+    make_extension(tmp_path)
+    manager = ExtensionManager(tmp_path)
+    with pytest.raises(PermissionError, match="Authentication"):
+        manager.trust("sample_tool", {"personal"})

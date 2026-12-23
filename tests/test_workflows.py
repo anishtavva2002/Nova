@@ -130,3 +130,16 @@ def test_workflow_rejects_unknown_or_missing_ids(tmp_path):
         assert "not found" in str(exc).lower()
     else:
         raise AssertionError("Expected an unknown workflow to fail")
+
+
+
+def test_workflow_mutations_fail_closed_without_authentication(tmp_path):
+    root = tmp_path / "project"
+    root.mkdir()
+    manager = WorkflowManager(ActionExecutor(), WorkflowStore(tmp_path / "locked.db"))
+    try:
+        manager.create("inspect", root)
+    except PermissionError as exc:
+        assert "Authentication" in str(exc)
+    else:
+        raise AssertionError("Unauthenticated workflow creation must be blocked")

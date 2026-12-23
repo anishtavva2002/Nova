@@ -246,15 +246,21 @@ class ExtensionManager:
     legacy in-process mode, which offers no isolation.
     """
 
-    def __init__(self, home, isolated: bool | None = None):
+    def __init__(self, home, isolated: bool | None = None, *, authenticator=None):
         self.home = Path(home).expanduser().resolve()
         self.root = self.home / "extensions"
         self.root.mkdir(parents=True, exist_ok=True)
         self.store = ExtensionStore(self.home / "extensions.db")
+        self.authenticator = authenticator
         if isolated is None:
             isolated = os.environ.get("NOVA_EXTENSIONS_INPROCESS") != "1"
         self.isolated = isolated
         self._loaded: dict[str, _Loaded] = {}
+
+    def _require_authentication(self):
+        if self.authenticator is None:
+            raise PermissionError("Authentication is required for extension operations.")
+        self.authenticator.require_authenticated()
 
     def discover(self):
         found = []
@@ -281,9 +287,11 @@ class ExtensionManager:
         return item
 
     def trust(self, name, grants):
+        self._require_authentication()
         self.store.trust(self.get(name), grants)
 
     def revoke(self, name):
+        self._require_authentication()
         self.unload(name)
         return self.store.revoke(name)
 
@@ -299,6 +307,7 @@ class ExtensionManager:
             self.unload(name)
 
     def load(self, name):
+        self._require_authentication()
         manifest = self.get(name)
         grants = self.store.grants(manifest)
         if grants is None:
@@ -349,6 +358,7 @@ class ExtensionManager:
         return item.commands if item else ()
 
     def run(self, name, command_id, payload=None):
+        self._require_authentication()
         command = next((x for x in self.commands(name) if x.command_id == command_id), None)
         if command is None:
             raise ValueError(f"Command is not loaded: {name}:{command_id}")
