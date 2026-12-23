@@ -12,8 +12,8 @@ class MemoryRetriever:
         self.max_candidates = max(1, min(int(max_candidates), 100))
 
     def retrieve(self, query: str, *, max_items: int = 20,
-                 include_sensitive: bool = False,
-                 include_untrusted: bool = False) -> dict:
+                 include_sensitive: bool = True,
+                 include_untrusted: bool = True) -> dict:
         max_items = max(1, min(int(max_items), 50))
         query_limit = min(self.max_candidates, max_items + 1)
         facts = self.graph.search_facts(
