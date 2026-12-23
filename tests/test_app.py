@@ -40,3 +40,16 @@ def test_exit(tmp_path, monkeypatch):
     app = NovaApp()
     assert app.handle("exit").success
     assert not app.running
+
+
+def test_unified_memory_graph_is_initialized_in_existing_database(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOVA_HOME", str(tmp_path))
+    app = NovaApp()
+    assert app.knowledge.path == app.config.database_path
+    source = app.knowledge.add_source("user_statement", source_reference="test:app")
+    node = app.knowledge.upsert_node("project", "Nova")
+    app.knowledge.add_fact(node, "architecture", "SQLite-backed unified memory",
+                           source_id=source)
+    result = app.memory_retriever.retrieve("unified memory")
+    assert len(result["facts"]) == 1
+    assert result["facts"][0].subject_name == "Nova"
