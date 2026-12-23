@@ -61,6 +61,17 @@ def _check_secret(value: str) -> None:
         raise ValueError("Possible credential detected; store a credential-provider reference instead.")
 
 
+def _check_timestamp(value: str, label: str) -> str:
+    """Accept timezone-aware ISO-8601 timestamps and normalize them to UTC."""
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except (AttributeError, TypeError, ValueError) as exc:
+        raise ValueError(f"{label} must be a valid ISO-8601 timestamp.") from exc
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ValueError(f"{label} must include a timezone.")
+    return parsed.astimezone(UTC).isoformat()
+
+
 class KnowledgeGraph:
     """Small, bounded, provenance-aware memory graph stored in SQLite."""
 
@@ -246,6 +257,10 @@ class KnowledgeGraph:
         _check_secret(value)
         confidence = _check_confidence(confidence)
         stamp = _now()
+        valid_from = _check_timestamp(valid_from or stamp, "valid_from")
+        valid_until = _check_timestamp(valid_until, "valid_until") if valid_until else None
+        if valid_until is not None and valid_until <= valid_from:
+            raise ValueError("valid_until must be later than valid_from.")
         fact_id = str(uuid.uuid4())
         with self._connect() as db:
             subject = db.execute("SELECT sensitivity FROM kg_nodes WHERE id=?", (subject_id,)).fetchone()
@@ -259,18 +274,24 @@ class KnowledgeGraph:
             if _SENSITIVITY_RANK[level] < _SENSITIVITY_RANK[subject["sensitivity"]]:
                 raise ValueError("A fact cannot be less sensitive than its subject node.")
             if supersedes_fact_id:
-                prior = db.execute("SELECT subject_id FROM kg_facts WHERE id=?",
-                                   (supersedes_fact_id,)).fetchone()
+                prior = db.execute(
+                    "SELECT subject_id, valid_from, valid_until FROM kg_facts WHERE id=?",
+                    (supersedes_fact_id,),
+                ).fetchone()
                 if prior is None or prior["subject_id"] != subject_id:
                     raise ValueError("Superseded fact must exist and belong to the same subject.")
-                db.execute("UPDATE kg_facts SET valid_until=? WHERE id=? AND valid_until IS NULL",
+                if prior["valid_until"] is not None:
+                    raise ValueError("Only a currently valid fact can be superseded.")
+                if stamp <= prior["valid_from"]:
+                    raise ValueError("A future-dated fact cannot be superseded yet.")
+                db.execute("UPDATE kg_facts SET valid_until=? WHERE id=?",
                            (stamp, supersedes_fact_id))
             db.execute("""
                 INSERT INTO kg_facts(id,subject_id,predicate,object_value,source_id,confidence,
                     sensitivity,valid_from,valid_until,supersedes_fact_id,created_at)
                 VALUES(?,?,?,?,?,?,?,?,?,?,?)
             """, (fact_id, subject_id, predicate, value, source_id, confidence, level,
-                  valid_from or stamp, valid_until, supersedes_fact_id, stamp))
+                  valid_from, valid_until, supersedes_fact_id, stamp))
             self._audit(db, "create", "fact", fact_id, "fact recorded with provenance")
         return fact_id
 
