@@ -11,7 +11,7 @@ def test_legacy_migration_dry_run_and_idempotency(tmp_path):
     target = tmp_path / "nova.db"
     legacy = MemoryStore(target)
     note_id = legacy.add_note("Nova keeps memory locally")
-    open_task = legacy.add_task("Review NMG migration")
+    legacy.add_task("Review NMG migration")
     done_task = legacy.add_task("Finish schema tests")
     assert legacy.complete_task(done_task)
 
@@ -48,7 +48,7 @@ def test_legacy_migration_dry_run_and_idempotency(tmp_path):
     assert len(facts) == 1
     assert facts[0].value == "Nova keeps memory locally"
 
-    done_facts = service.search_facts("completed")
+    done_facts = service.search_facts("done")
     assert any(f.value == "done" for f in done_facts)
 
     # Legacy stores remain readable and retain their original rows.
