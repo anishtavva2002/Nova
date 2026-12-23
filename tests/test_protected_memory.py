@@ -23,10 +23,11 @@ def test_knowledge_reads_and_writes_are_not_permission_gated(tmp_path):
 
 
 def test_sensitive_memory_is_visible_by_default(tmp_path):
-    graph, _, _, private_node, _ = seed_graph(tmp_path)
+    graph, _, _, _, _ = seed_graph(tmp_path)
     normal = ProtectedMemoryService(graph, PolicyGate(granted=set()))
-    assert len(normal.search_facts("Sensitive")) == 1
-    assert normal.get_node(private_node) is not None
+    facts = normal.search_facts("Sensitive")
+    assert len(facts) == 1
+    assert normal.get_node(facts[0].subject_id) is not None
 
 
 def test_untrusted_memory_is_visible_by_default(tmp_path):
