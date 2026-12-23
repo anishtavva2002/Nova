@@ -243,7 +243,7 @@ class KnowledgeGraph:
         for predicate, value, valid_from, confidence in facts:
             _clean(predicate, "Predicate", 120)
             value = _clean(value, "Fact value", 4000)
-                _check_confidence(confidence)
+            _check_confidence(confidence)
             _check_timestamp(valid_from, "valid_from")
 
     def import_legacy_record(
