@@ -2,6 +2,7 @@
 import shutil
 
 from nova.architecture import Capability
+from nova.auth import AuthenticationManager
 from nova.execution import ActionExecutor, PermissionPolicy
 from nova.orchestrator import NovaEngine
 from nova.workflows import WorkflowManager, WorkflowStore
@@ -9,12 +10,14 @@ from nova.workflows import WorkflowManager, WorkflowStore
 
 def make_manager(tmp_path, grants=None):
     store = WorkflowStore(tmp_path / "workflows.db")
+    auth = AuthenticationManager(tmp_path / "auth.json")
+    auth.enroll("correct horse battery staple", "correct horse battery staple")
     executor = ActionExecutor(PermissionPolicy(
         granted=grants if grants is not None else {
             Capability.PERSONAL, Capability.SYSTEM_READ,
             Capability.FILESYSTEM_READ, Capability.PROJECT_INSPECT,
         }
-    ))
+    ), authenticator=auth)
     return WorkflowManager(executor, store), store
 
 
@@ -110,6 +113,7 @@ def test_workflow_commands_are_available_in_unified_engine(tmp_path, monkeypatch
     project.mkdir()
     (project / "app.py").write_text("class Service: pass\n", encoding="utf-8")
     engine = NovaEngine()
+    engine.personal.authenticator.enroll("correct horse battery staple", "correct horse battery staple")
     created = engine.handle(f"workflow create inspect {project}")
     workflow_id = created.split()[2].rstrip(":")
     assert "Created workflow" in created
