@@ -69,6 +69,21 @@ Python 3.11+ is required. The setup script creates `.venv`, installs all Python 
 Off by default. Install `pip install -e ".[graph]"` and set `NOVA_NEO4J_PASSWORD` to enable it (local host
 only). See [docs/NEO4J.md](docs/NEO4J.md).
 
+## Optional intelligence foundation
+
+Nova includes dependency-free provider contracts, privacy-aware routing, lazy resource lifecycle
+management and an optional standard-library Ollama adapter. These APIs are not activated by
+default and do not change deterministic command routing. Ollama must already be running locally;
+Nova never starts it or downloads models. See [docs/V2_1_ADAPTIVE_CORE.md](docs/V2_1_ADAPTIVE_CORE.md)
+and [docs/V2_1_1_LOCAL_INTELLIGENCE.md](docs/V2_1_1_LOCAL_INTELLIGENCE.md).
+
+## Review-first task plans
+
+Use `plan <command> then <command>` to create a bounded plan, then
+`approve plan <id>` and `execute plan <id>`. All three operations require an authenticated
+session. Plans use only installed deterministic commands and do not grant new capabilities. See
+[docs/V2_1_3_SKILL_ORCHESTRATION.md](docs/V2_1_3_SKILL_ORCHESTRATION.md).
+
 ## Workflow commands
 
     workflow create inspect <directory>

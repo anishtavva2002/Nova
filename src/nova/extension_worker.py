@@ -29,7 +29,7 @@ PATH_MUTATORS = {  # event -> indexes of path arguments that must stay inside th
     "os.remove": (0,), "os.rmdir": (0,), "os.mkdir": (0,), "os.truncate": (0,),
     "os.chmod": (0,), "os.rename": (0, 1), "os.link": (0, 1), "os.symlink": (1,),
     "shutil.copyfile": (1,), "shutil.copymode": (1,), "shutil.copystat": (1,),
-    "shutil.rmtree": (0,), "shutil.move": (1,), "os.utime": (0,),
+    "shutil.rmtree": (0,), "shutil.move": (0, 1), "os.utime": (0,),
 }
 
 
@@ -95,6 +95,10 @@ def main() -> int:
     # Reserve the real stdio for the protocol; extension prints go to stderr.
     channel = os.fdopen(os.dup(1), "w", encoding="utf-8", buffering=1)
     inbox = os.fdopen(os.dup(0), "r", encoding="utf-8")
+    # The parent assigns OS-level process limits before releasing the worker.
+    # No extension code is imported until this explicit bootstrap handshake succeeds.
+    if inbox.readline() != "NOVA_WORKER_START\n":
+        return 2
     devnull = os.open(os.devnull, os.O_RDWR)
     os.dup2(devnull, 0)
     os.dup2(2, 1)
@@ -139,6 +143,7 @@ def main() -> int:
         return 1
 
     for line in inbox:
+        request = None
         try:
             request = json.loads(line)
             command = handlers.get(request["command"])

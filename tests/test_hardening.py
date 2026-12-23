@@ -208,3 +208,60 @@ def test_stdout_printing_does_not_break_protocol(tmp_path):
         assert manager.run("sample_tool", "go") == {"ok": 1}
     finally:
         manager.close()
+
+
+def test_isolated_extension_cannot_move_source_outside_data_folder(tmp_path):
+    source = tmp_path / "protected.txt"
+    source.write_text("keep", encoding="utf-8")
+    manager = _isolated_manager(
+        tmp_path,
+        _hello(f"import shutil; shutil.move({str(source)!r}, 'moved.txt'); return 'moved'"),
+    )
+    try:
+        manager.load("sample_tool")
+        with pytest.raises(RuntimeError, match="PermissionError"):
+            manager.run("sample_tool", "go")
+        assert source.read_text(encoding="utf-8") == "keep"
+        assert not (tmp_path / "extension_data" / "sample_tool" / "moved.txt").exists()
+    finally:
+        manager.close()
+
+def test_isolated_worker_executes_staged_snapshot(tmp_path):
+    manager = _isolated_manager(tmp_path, _hello("return 'snapshot'"))
+    try:
+        manager.load("sample_tool")
+        worker = manager._loaded["sample_tool"].worker
+        assert worker._snapshot_dir != (tmp_path / "extensions" / "sample_tool")
+        assert (worker._snapshot_dir / "plugin.py").is_file()
+        assert manager.run("sample_tool", "go") == "snapshot"
+    finally:
+        manager.close()
+        assert not worker._snapshot_root.exists()
+
+def test_isolated_worker_does_not_copy_untrusted_bytecode_cache(tmp_path):
+    manager = _isolated_manager(tmp_path, _hello("return 'source'"))
+    cache = tmp_path / "extensions" / "sample_tool" / "__pycache__"
+    cache.mkdir()
+    (cache / "plugin.cpython-312.pyc").write_bytes(b"untrusted cached bytecode")
+    try:
+        manager.load("sample_tool")
+        worker = manager._loaded["sample_tool"].worker
+        assert not (worker._snapshot_dir / "__pycache__").exists()
+        assert manager.run("sample_tool", "go") == "source"
+    finally:
+        manager.close()
+
+def test_windows_extension_worker_is_assigned_to_job_object(tmp_path):
+    import os
+
+    manager = _isolated_manager(tmp_path, _hello("return 'job-limited'"))
+    try:
+        manager.load("sample_tool")
+        worker = manager._loaded["sample_tool"].worker
+        if os.name == "nt":
+            assert worker._job_handle
+        else:
+            assert worker._job_handle is None
+        assert manager.run("sample_tool", "go") == "job-limited"
+    finally:
+        manager.close()
