@@ -43,3 +43,19 @@ def test_process_execution_requires_authentication_and_capability(tmp_path):
     denied = ActionExecutor(PermissionPolicy(set()), authenticator=auth).execute(plan)
     assert denied.blocked
     assert "Blocked by policy" in denied.outcomes[0].message
+
+
+
+def test_execution_action_cannot_bypass_auth_by_claiming_read_capability(tmp_path):
+    plan = ActionPlan(
+        Domain.DEVELOPER,
+        "Attempt to execute tests under a read capability",
+        (PlanStep(
+            "tests.run", "Execute repository tests", {"path": str(tmp_path)},
+            Capability.PROJECT_INSPECT,
+        ),),
+    )
+    executor = ActionExecutor(PermissionPolicy({Capability.PROJECT_INSPECT}))
+    report = executor.execute(plan)
+    assert report.blocked
+    assert "Authentication required" in report.outcomes[0].message
