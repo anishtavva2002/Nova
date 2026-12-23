@@ -35,6 +35,7 @@ class ActionExecutor:
         Capability.FILESYSTEM_WRITE, Capability.PROCESS_EXECUTE,
         Capability.NETWORK_ACCESS, Capability.GRAPH_WRITE,
     })
+    AUTHENTICATED_ACTIONS = frozenset({"tests.run", "graph.rebuild"})
 
     def __init__(
         self,
@@ -73,7 +74,8 @@ class ActionExecutor:
             ], blocked=True)
         outcomes: list[ActionOutcome] = []
         for step in plan.steps:
-            if step.capability in self.AUTHENTICATED_CAPABILITIES:
+            if (step.capability in self.AUTHENTICATED_CAPABILITIES
+                    or step.action in self.AUTHENTICATED_ACTIONS):
                 if self.authenticator is None or not self.authenticator.is_authenticated:
                     outcomes.append(ActionOutcome(
                         False, "Authentication required. Use 'auth login' before this action."
