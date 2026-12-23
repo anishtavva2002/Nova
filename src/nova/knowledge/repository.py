@@ -205,6 +205,12 @@ class KnowledgeGraph:
             raise ValueError("Node metadata exceeds 8000 characters.")
         node_id, stamp = str(uuid.uuid4()), _now()
         with self._connect() as db:
+            existing = db.execute(
+                "SELECT sensitivity FROM kg_nodes WHERE node_type=? AND name_key=?",
+                (node_type, name.casefold()),
+            ).fetchone()
+            if existing and _SENSITIVITY_RANK[sensitivity] < _SENSITIVITY_RANK[existing["sensitivity"]]:
+                raise ValueError("Node sensitivity cannot be lowered implicitly.")
             db.execute("""
                 INSERT INTO kg_nodes(id,node_type,canonical_name,name_key,sensitivity,metadata_json,created_at,updated_at)
                 VALUES(?,?,?,?,?,?,?,?)
@@ -302,7 +308,10 @@ class KnowledgeGraph:
         if not query:
             return []
         limit = max(1, min(int(limit), 100))
-        sensitivity_clause = "" if include_sensitive else "AND f.sensitivity IN ('public','internal')"
+        sensitivity_clause = "" if include_sensitive else (
+            "AND f.sensitivity IN ('public','internal') "
+            "AND n.sensitivity IN ('public','internal')"
+        )
         trust_clause = "" if include_untrusted else "AND s.trust_level != 'untrusted'"
         with self._connect() as db:
             rows = db.execute(f"""
