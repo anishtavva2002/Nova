@@ -100,7 +100,7 @@ def test_migration_rejects_invalid_timestamps_without_partial_writes(tmp_path):
     with sqlite3.connect(target) as db:
         db.execute("UPDATE notes SET created_at='not-a-timestamp' WHERE id=?", (note_id,))
 
-    service = ProtectedMemoryService(KnowledgeGraph(target), PolicyGate())
+    service = authenticated_service(KnowledgeGraph(target), tmp_path)
     migrator = LegacyMemoryMigrator(service, legacy)
 
     preview = migrator.run()
@@ -120,7 +120,7 @@ def test_migration_rolls_back_record_when_ledger_write_fails(tmp_path):
     legacy = MemoryStore(target)
     legacy.add_note("Atomic import rollback")
 
-    service = ProtectedMemoryService(KnowledgeGraph(target), PolicyGate())
+    service = authenticated_service(KnowledgeGraph(target), tmp_path)
     migrator = LegacyMemoryMigrator(service, legacy)
     with sqlite3.connect(target) as db:
         db.execute("""
