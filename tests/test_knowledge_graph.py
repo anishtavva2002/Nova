@@ -130,3 +130,13 @@ def test_node_sensitivity_cannot_be_lowered_implicitly(tmp_path):
     graph.upsert_node("person", "Private Person", sensitivity="private")
     with pytest.raises(ValueError, match="cannot be lowered"):
         graph.upsert_node("person", "Private Person", sensitivity="public")
+
+
+def test_retriever_marks_context_truncation(tmp_path):
+    graph, source = make_graph(tmp_path)
+    node = graph.upsert_node("project", "Nova")
+    graph.add_fact(node, "first", "matching phrase alpha", source_id=source)
+    graph.add_fact(node, "second", "matching phrase beta", source_id=source)
+    result = MemoryRetriever(graph).retrieve("matching phrase", max_items=1)
+    assert len(result["facts"]) == 1
+    assert result["truncated"] is True
