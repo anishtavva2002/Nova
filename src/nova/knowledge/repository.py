@@ -27,12 +27,6 @@ _RELATION = {
     "BELONGS_TO", "USES", "DEPENDS_ON", "CREATED_BY", "RELATED_TO",
     "REPLACES", "BLOCKED_BY", "DECIDED_IN", "REFERENCES", "HAS_TASK",
 }
-_SECRET_PATTERNS = (
-    re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"),
-    re.compile(r"(?i)\b(?:api[_-]?key|access[_-]?token|secret|password)\s*[:=]\s*[^\s]{8,}"),
-)
-
-
 def _now() -> str:
     return datetime.now(UTC).isoformat()
 
@@ -243,7 +237,6 @@ class KnowledgeGraph:
         if not isinstance(metadata, dict):
             raise ValueError("Node metadata must be a dictionary.")
         metadata_json = json.dumps(metadata, ensure_ascii=False, sort_keys=True)
-        _check_secret(metadata_json)
         if len(metadata_json) > 8000:
             raise ValueError("Node metadata exceeds 8000 characters.")
         if not facts:
@@ -357,7 +350,6 @@ class KnowledgeGraph:
                  supersedes_fact_id: str | None = None) -> str:
         predicate = _clean(predicate, "Predicate", 120).casefold()
         value = _clean(value, "Fact value", 4000)
-        _check_secret(value)
         confidence = _check_confidence(confidence)
         stamp = _now()
         valid_from = _check_timestamp(valid_from or stamp, "valid_from")
