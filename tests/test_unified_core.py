@@ -49,3 +49,28 @@ def test_path_must_exist():
     plan = Planner().build("list files Z:/this/path/should/not/exist")
     report = ActionExecutor().execute(plan)
     assert not report.success
+
+
+def test_local_conversation_is_explicitly_opt_in(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOVA_HOME", str(tmp_path))
+    engine = NovaEngine()
+    response = engine.handle("ask hello")
+    assert "disabled" in response.lower()
+
+
+def test_local_conversation_routes_only_explicit_ask_requests(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOVA_HOME", str(tmp_path))
+
+    class FakeConversation:
+        def __init__(self):
+            self.messages = []
+
+        def ask(self, message):
+            self.messages.append(message)
+            return "local response"
+
+    conversation = FakeConversation()
+    engine = NovaEngine(local_conversation=conversation)
+    assert engine.handle("ask explain Nova") == "local response"
+    assert conversation.messages == ["explain Nova"]
+    assert "don't recognize" in engine.handle("explain Nova").lower()

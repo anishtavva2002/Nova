@@ -77,6 +77,25 @@ default and do not change deterministic command routing. Ollama must already be 
 Nova never starts it or downloads models. See [docs/V2_1_ADAPTIVE_CORE.md](docs/V2_1_ADAPTIVE_CORE.md)
 and [docs/V2_1_1_LOCAL_INTELLIGENCE.md](docs/V2_1_1_LOCAL_INTELLIGENCE.md).
 
+## Optional local conversation
+
+Install and start Ollama yourself, then launch Nova with:
+
+    .\.venv\Scripts\nova.exe --ollama
+    ask Explain Nova's architecture
+
+Optionally select an already-installed model:
+
+    .\.venv\Scripts\nova.exe --ollama --ollama-model llama3.2
+
+The flag enables unified mode automatically. Nova never starts Ollama or downloads models.
+Conversation turns and relevant knowledge-graph facts are stored/retrieved through the existing
+SQLite unified knowledge graph; no separate conversation database is created. Private and
+untrusted records remain retrievable and are labeled with provenance in the model context.
+If the session is not authenticated, chat still works but the new turn is not persisted.
+Model output is text only and cannot execute actions. See
+[docs/V2_1_2_LOCAL_CONVERSATION.md](docs/V2_1_2_LOCAL_CONVERSATION.md).
+
 ## Review-first task plans
 
 Use `plan <command> then <command>` to create a bounded plan, then

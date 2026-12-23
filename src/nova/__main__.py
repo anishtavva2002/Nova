@@ -10,16 +10,27 @@ def main() -> None:
     parser.add_argument("--wake-word", action="store_true", help="opt-in continuous local wake-word mode")
     parser.add_argument("--desktop", action="store_true", help="launch optional Windows desktop interface")
     parser.add_argument("--unified", action="store_true", help="enable personal, environment and developer routing")
+    parser.add_argument("--ollama", action="store_true", help="enable explicit local chat with an already-running Ollama service")
+    parser.add_argument("--ollama-model", default=None, help="installed local Ollama model (default: llama3.2)")
     args = parser.parse_args()
+
+    if args.desktop and args.ollama:
+        parser.error("--ollama is currently available in CLI modes, not the desktop UI.")
 
     if args.desktop:
         from nova.desktop import launch_desktop
         raise SystemExit(launch_desktop(unified=args.unified))
 
     app = NovaApp()
-    engine = NovaEngine(personal_app=app) if args.unified else None
+    engine = None
+    if args.unified or args.ollama:
+        local_conversation = None
+        if args.ollama:
+            from nova.conversation import LocalConversation
+            local_conversation = LocalConversation(app.knowledge, model=args.ollama_model)
+        engine = NovaEngine(personal_app=app, local_conversation=local_conversation)
     handler = engine.handle if engine else app.handle
-    mode = "unified" if args.unified else "personal"
+    mode = "unified" if engine else "personal"
 
     if args.wake_word:
         from nova.speech import SpeechOutput, VoiceController, VoiceSettings
@@ -39,7 +50,8 @@ def main() -> None:
             print(f"Nova > {exc or 'Voice mode stopped.'}")
         return
 
-    print(f"Nova v2.0 | {mode} mode | Local-first | LLM-free")
+    intelligence = "local Ollama enabled" if args.ollama else "LLM-free"
+    print(f"Nova v2.0 | {mode} mode | Local-first | {intelligence}")
     print("Type 'help' for commands. Type 'exit' to quit.")
     if not args.voice:
         while app.running:

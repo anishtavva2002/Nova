@@ -16,8 +16,10 @@ from nova.workflows import WorkflowManager, WorkflowStore
 class NovaEngine:
     def __init__(self, personal_app: NovaApp | None = None,
                  executor: ActionExecutor | None = None,
-                 workflow_manager: WorkflowManager | None = None) -> None:
+                 workflow_manager: WorkflowManager | None = None,
+                 local_conversation=None) -> None:
         self.personal = personal_app or NovaApp()
+        self.local_conversation = local_conversation
         self.planner = Planner()
         self.graph_problem: str | None = None
         if executor is None:
@@ -44,6 +46,13 @@ class NovaEngine:
 
     def handle(self, text: str) -> str:
         raw = text.strip()
+        if raw.casefold() == "ask" or raw.casefold().startswith("ask "):
+            if self.local_conversation is None:
+                return "Local conversation is disabled. Restart Nova with --ollama to enable it."
+            question = raw[3:].strip()
+            answer = self.local_conversation.ask(question)
+            self.personal.memory.audit("local_chat", f"request_characters={len(question)}")
+            return answer
         try:
             task_response = self._handle_task_plan(raw)
         except PermissionError:
