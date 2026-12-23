@@ -2,6 +2,7 @@ from nova.config import NovaConfig
 from nova.context import SessionContext
 from nova.intent import IntentParser
 from nova.learning import LearningEngine
+from nova.knowledge import KnowledgeGraph, MemoryRetriever
 from nova.memory import MemoryStore
 from nova.models import SkillResult
 from nova.policy import PolicyGate
@@ -12,6 +13,9 @@ class NovaApp:
     def __init__(self) -> None:
         self.config = NovaConfig.load()
         self.memory = MemoryStore(self.config.database_path)
+        # NMG uses isolated kg_* tables in the existing local database; no second DB file.
+        self.knowledge = KnowledgeGraph(self.config.database_path)
+        self.memory_retriever = MemoryRetriever(self.knowledge)
         self.learning = LearningEngine(self.memory)
         self.parser = IntentParser(self.learning.aliases())
         self.policy = PolicyGate()
