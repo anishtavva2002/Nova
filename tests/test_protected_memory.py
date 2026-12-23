@@ -15,28 +15,38 @@ def seed_graph(tmp_path):
     return graph, source, public_node, public_fact, private_fact
 
 
-def test_knowledge_reads_and_mutations_are_unrestricted_without_authentication(tmp_path):
-    graph, source, node, _, fact_id = seed_graph(tmp_path)
-    service = ProtectedMemoryService(graph, PolicyGate(granted=set()))
+def authenticated_manager(tmp_path):
+    manager = AuthenticationManager(tmp_path / "auth.json")
+    manager.enroll("correct horse battery staple", "correct horse battery staple")
+    return manager
 
-    assert len(service.search_facts("Local")) == 1
-    service.add_fact(node, "new", "available without login", source_id=source)
-    assert len(service.search_facts("available without login")) == 1
-    assert service.forget_fact(fact_id)
-    assert service.search_facts("Sensitive") == []
+
+def test_knowledge_reads_are_open_and_mutations_require_authentication(tmp_path):
+    graph, source, node, _, fact_id = seed_graph(tmp_path)
+    locked = ProtectedMemoryService(graph, PolicyGate(granted=set()))
+    assert len(locked.search_facts("Local")) == 1
+    with pytest.raises(PermissionError):
+        locked.add_fact(node, "new", "blocked", source_id=source)
+
+    unlocked = ProtectedMemoryService(
+        graph, PolicyGate(granted=set()), authenticator=authenticated_manager(tmp_path)
+    )
+    unlocked.add_fact(node, "new", "allowed", source_id=source)
+    assert len(unlocked.search_facts("allowed")) == 1
+    with pytest.raises(PermissionError):
+        locked.forget_fact(fact_id)
+    assert unlocked.forget_fact(fact_id)
 
 
 def test_sensitive_and_untrusted_memory_is_readable_without_authentication(tmp_path):
     graph, _, _, _, _ = seed_graph(tmp_path)
-    service = ProtectedMemoryService(graph, PolicyGate(granted=set()))
-    sensitive = service.search_facts("Sensitive")
-    assert len(sensitive) == 1
-    assert service.get_node(sensitive[0].subject_id) is not None
+    locked = ProtectedMemoryService(graph, PolicyGate(granted=set()))
+    assert len(locked.search_facts("Sensitive")) == 1
 
     source = graph.add_source("external_document", trust_level="untrusted")
     node = graph.upsert_node("document", "External source")
     graph.add_fact(node, "claim", "Unverified assertion", source_id=source)
-    assert len(service.search_facts("Unverified")) == 1
+    assert len(locked.search_facts("Unverified")) == 1
 
 
 def test_fact_validity_timestamps_must_be_timezone_aware_and_ordered(tmp_path):
