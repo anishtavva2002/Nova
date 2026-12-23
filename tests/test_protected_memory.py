@@ -1,6 +1,8 @@
 import pytest
 
+from nova.auth import AuthenticationManager
 from nova.knowledge import KnowledgeGraph, ProtectedMemoryService
+from nova.models import Permission
 from nova.policy import PolicyGate
 
 
@@ -14,35 +16,46 @@ def seed_graph(tmp_path):
     return graph, source, public_node, public_fact, private_fact
 
 
-def test_knowledge_reads_and_writes_are_not_permission_gated(tmp_path):
+def authenticated_manager(tmp_path):
+    manager = AuthenticationManager(tmp_path / "auth.json")
+    manager.enroll("correct horse battery staple", "correct horse battery staple")
+    return manager
+
+
+def test_knowledge_reads_are_unrestricted_but_mutations_require_authentication(tmp_path):
     graph, source, node, _, _ = seed_graph(tmp_path)
-    unrestricted = ProtectedMemoryService(graph, PolicyGate(granted=set()))
-    assert len(unrestricted.search_facts("Local")) == 1
-    unrestricted.add_fact(node, "new", "allowed", source_id=source)
-    assert len(unrestricted.search_facts("allowed")) == 1
+    locked = ProtectedMemoryService(graph, PolicyGate(granted=set()))
+    assert len(locked.search_facts("Local")) == 1
+    with pytest.raises(PermissionError):
+        locked.add_fact(node, "new", "blocked", source_id=source)
+
+    unlocked = ProtectedMemoryService(
+        graph, PolicyGate(granted=set()), authenticator=authenticated_manager(tmp_path)
+    )
+    unlocked.add_fact(node, "new", "allowed", source_id=source)
+    assert len(unlocked.search_facts("allowed")) == 1
 
 
-def test_sensitive_memory_is_visible_by_default(tmp_path):
+def test_sensitive_and_untrusted_memory_is_readable_without_authentication(tmp_path):
     graph, _, _, _, _ = seed_graph(tmp_path)
-    normal = ProtectedMemoryService(graph, PolicyGate(granted=set()))
-    facts = normal.search_facts("Sensitive")
-    assert len(facts) == 1
-    assert normal.get_node(facts[0].subject_id) is not None
+    locked = ProtectedMemoryService(graph, PolicyGate(granted=set()))
+    assert len(locked.search_facts("Sensitive")) == 1
 
-
-def test_untrusted_memory_is_visible_by_default(tmp_path):
-    graph = KnowledgeGraph(tmp_path / "nova.db")
     source = graph.add_source("external_document", trust_level="untrusted")
     node = graph.upsert_node("document", "External source")
     graph.add_fact(node, "claim", "Unverified assertion", source_id=source)
-    normal = ProtectedMemoryService(graph, PolicyGate(granted=set()))
-    assert len(normal.search_facts("Unverified")) == 1
+    assert len(locked.search_facts("Unverified")) == 1
 
 
-def test_knowledge_delete_is_not_permission_gated(tmp_path):
+def test_knowledge_delete_requires_authentication(tmp_path):
     graph, _, _, fact_id, _ = seed_graph(tmp_path)
-    unrestricted = ProtectedMemoryService(graph, PolicyGate(granted=set()))
-    assert unrestricted.forget_fact(fact_id)
+    locked = ProtectedMemoryService(graph, PolicyGate(granted=set()))
+    with pytest.raises(PermissionError):
+        locked.forget_fact(fact_id)
+    unlocked = ProtectedMemoryService(
+        graph, PolicyGate(granted=set()), authenticator=authenticated_manager(tmp_path)
+    )
+    assert unlocked.forget_fact(fact_id)
     assert graph.search_facts("Local") == []
 
 
@@ -69,11 +82,28 @@ def test_protected_service_does_not_expose_raw_graph_as_public_attribute(tmp_pat
     assert not hasattr(service, "graph")
 
 
-def test_nova_app_knowledge_access_is_independent_of_action_policy(tmp_path, monkeypatch):
+def test_nova_app_knowledge_reads_are_independent_of_action_policy(tmp_path, monkeypatch):
     from nova.app import NovaApp
 
     monkeypatch.setenv("NOVA_HOME", str(tmp_path))
     app = NovaApp()
-    assert app.knowledge.path == app.config.database_path
     app.policy.granted.clear()
     assert app.knowledge.search_facts("anything") == []
+
+
+def test_authentication_manager_enrollment_login_logout_and_lockout(tmp_path):
+    manager = AuthenticationManager(
+        tmp_path / "auth.json", max_attempts=2, lockout_seconds=1
+    )
+    with pytest.raises(PermissionError):
+        manager.require_authenticated()
+    manager.enroll("correct horse battery staple", "correct horse battery staple")
+    assert manager.is_authenticated
+    manager.logout()
+    assert not manager.is_authenticated
+    assert manager.authenticate("correct horse battery staple") is True
+    manager.logout()
+    assert manager.authenticate("incorrect password") is False
+    assert manager.authenticate("incorrect password") is False
+    with pytest.raises(PermissionError, match="locked"):
+        manager.authenticate("correct horse battery staple")
