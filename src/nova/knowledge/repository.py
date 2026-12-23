@@ -315,13 +315,23 @@ class KnowledgeGraph:
             )
             self._audit(db, "create", "source", source_id, "legacy migration source registered")
 
+            existing_node = db.execute(
+                "SELECT id, sensitivity FROM kg_nodes WHERE node_type=? AND name_key=?",
+                (node_type, node_name.casefold()),
+            ).fetchone()
+            if existing_node is not None and _SENSITIVITY_RANK[
+                str(existing_node["sensitivity"])
+            ] > _SENSITIVITY_RANK["internal"]:
+                raise ValueError(
+                    "Legacy migration cannot overwrite a more-sensitive existing node."
+                )
+
             node_id = str(uuid.uuid4())
             db.execute("""
                 INSERT INTO kg_nodes(id,node_type,canonical_name,name_key,sensitivity,metadata_json,created_at,updated_at)
                 VALUES(?,?,?,?,?,?,?,?)
                 ON CONFLICT(node_type,name_key) DO UPDATE SET
                     canonical_name=excluded.canonical_name,
-                    sensitivity=excluded.sensitivity,
                     metadata_json=excluded.metadata_json,
                     updated_at=excluded.updated_at
             """, (node_id, node_type, node_name, node_name.casefold(), "internal",
