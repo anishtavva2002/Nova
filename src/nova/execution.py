@@ -74,6 +74,9 @@ class ActionExecutor:
             ], blocked=True)
         outcomes: list[ActionOutcome] = []
         for step in plan.steps:
+            if not self.policy.allows(step.capability):
+                outcomes.append(ActionOutcome(False, f"Blocked by policy: {step.capability.value}{BLOCK_HINTS.get(step.capability, '')}"))
+                return ExecutionReport(plan, outcomes, blocked=True)
             if (step.capability in self.AUTHENTICATED_CAPABILITIES
                     or step.action in self.AUTHENTICATED_ACTIONS):
                 if self.authenticator is None or not self.authenticator.is_authenticated:
@@ -81,9 +84,6 @@ class ActionExecutor:
                         False, "Authentication required. Use 'auth login' before this action."
                     ))
                     return ExecutionReport(plan, outcomes, blocked=True)
-            if not self.policy.allows(step.capability):
-                outcomes.append(ActionOutcome(False, f"Blocked by policy: {step.capability.value}{BLOCK_HINTS.get(step.capability, '')}"))
-                return ExecutionReport(plan, outcomes, blocked=True)
             try:
                 outcomes.append(self._dispatch(step.action, step.arguments))
             except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
