@@ -43,7 +43,10 @@ class NovaEngine:
             # Log the command only (never the JSON payload, which may hold sensitive data).
             self.personal.memory.audit("extension_command", " ".join(raw.split()[:4])[:200])
             return extension_response
-        workflow_response = self._handle_workflow(raw)
+        try:
+            workflow_response = self._handle_workflow(raw)
+        except PermissionError:
+            return "Authentication required. Use 'auth login' before this operation."
         if workflow_response is not None:
             self.personal.memory.audit("workflow_command", raw[:500])
             return workflow_response
