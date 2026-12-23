@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import Any
 
 from nova.auth import AuthenticationManager
-from nova.auth import AuthenticationManager
 from nova.knowledge.repository import KnowledgeGraph
 from nova.knowledge.retrieval import MemoryRetriever
 
@@ -17,14 +16,10 @@ class ProtectedMemoryService:
 
     def __init__(self, graph: KnowledgeGraph, policy=None, *,
                  authenticator: AuthenticationManager | None = None) -> None:
+        # Accepted for NovaApp wiring compatibility; knowledge is not auth-gated.
+        _ = authenticator
         self.__graph = graph
         self.__retriever = MemoryRetriever(graph)
-        self.__authenticator = authenticator
-
-    def _require_authentication(self) -> None:
-        if self.__authenticator is None:
-            raise PermissionError("An authentication provider is required for knowledge mutations.")
-        self.__authenticator.require_authenticated()
 
     @property
     def path(self) -> Path:
@@ -32,14 +27,12 @@ class ProtectedMemoryService:
 
     def add_source(self, source_type: str, *, source_reference: str | None = None,
                    trust_level: str = "user") -> str:
-        self._require_authentication()
         return self.__graph.add_source(
             source_type, source_reference=source_reference, trust_level=trust_level
         )
 
     def upsert_node(self, node_type: str, name: str, *, sensitivity: str = "internal",
                     metadata: dict | None = None) -> str:
-        self._require_authentication()
         return self.__graph.upsert_node(
             node_type, name, sensitivity=sensitivity, metadata=metadata
         )
@@ -48,7 +41,6 @@ class ProtectedMemoryService:
                  confidence: float = 1.0, sensitivity: str | None = None,
                  valid_from: str | None = None, valid_until: str | None = None,
                  supersedes_fact_id: str | None = None) -> str:
-        self._require_authentication()
         return self.__graph.add_fact(
             subject_id, predicate, value, source_id=source_id, confidence=confidence,
             sensitivity=sensitivity, valid_from=valid_from, valid_until=valid_until,
@@ -58,7 +50,6 @@ class ProtectedMemoryService:
     def add_relationship(self, source_node_id: str, target_node_id: str,
                          relation_type: str, *, source_id: str,
                          confidence: float = 1.0) -> str:
-        self._require_authentication()
         return self.__graph.add_relationship(
             source_node_id, target_node_id, relation_type,
             source_id=source_id, confidence=confidence,
@@ -68,7 +59,6 @@ class ProtectedMemoryService:
         return self.__graph.validate_legacy_record(**kwargs)
 
     def import_legacy_record(self, **kwargs):
-        self._require_authentication()
         return self.__graph.import_legacy_record(**kwargs)
 
     def get_node(self, node_id: str, *, include_sensitive: bool = True):
@@ -97,7 +87,6 @@ class ProtectedMemoryService:
         )
 
     def forget_fact(self, fact_id: str, *, reason: str = "user-requested deletion") -> bool:
-        self._require_authentication()
         return self.__graph.forget_fact(fact_id, reason=reason)
 
     def audit_history(self, *, limit: int = 50) -> list[dict]:
