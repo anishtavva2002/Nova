@@ -1,5 +1,6 @@
 
 from nova.architecture import Capability
+from nova.auth import AuthenticationManager
 from nova.developer import RepositoryIndexer
 from nova.execution import ActionExecutor, PermissionPolicy
 from nova.orchestrator import NovaEngine
@@ -67,9 +68,11 @@ def test_approved_test_execution_uses_process_capability(tmp_path):
     tests.mkdir()
     (tests / "test_demo.py").write_text("def test_ok(): assert True", encoding="utf-8")
     plan = Planner().build(f"approve run tests {tmp_path}")
+    auth = AuthenticationManager(tmp_path / "auth.json")
+    auth.enroll("correct horse battery staple", "correct horse battery staple")
     executor = ActionExecutor(PermissionPolicy(
         granted={Capability.PROJECT_INSPECT, Capability.PROCESS_EXECUTE}
-    ))
+    ), authenticator=auth)
     report = executor.execute(plan)
     assert report.success
     assert report.outcomes[0].data["execution_performed"] is True
