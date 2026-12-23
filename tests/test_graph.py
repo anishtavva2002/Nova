@@ -1,6 +1,7 @@
 import pytest
 
 from nova.architecture import Capability
+from nova.auth import AuthenticationManager
 from nova.developer import RepositoryIndexer
 from nova.execution import ActionExecutor, PermissionPolicy
 from nova.graph import GraphConfig, GraphError, InMemoryGraph, Neo4jSink, build_graph
@@ -25,7 +26,12 @@ def project(tmp_path):
 
 
 def make_executor(tmp_path, sink):
-    return ActionExecutor(PermissionPolicy(GRAPH_GRANTS, allowed_roots=[tmp_path]), graph=sink)
+    auth = AuthenticationManager(tmp_path / "auth.json")
+    auth.enroll("correct horse battery staple", "correct horse battery staple")
+    return ActionExecutor(
+        PermissionPolicy(GRAPH_GRANTS, allowed_roots=[tmp_path]),
+        graph=sink, authenticator=auth,
+    )
 
 
 def run(executor, text):
@@ -69,8 +75,12 @@ def test_unconfigured_graph_reports_how_to_enable(project, tmp_path):
 
 
 def test_rebuild_respects_allowed_roots(project, tmp_path):
-    executor = ActionExecutor(PermissionPolicy(GRAPH_GRANTS, allowed_roots=[tmp_path / "other"]),
-                              graph=InMemoryGraph())
+    auth = AuthenticationManager(tmp_path / "auth.json")
+    auth.enroll("correct horse battery staple", "correct horse battery staple")
+    executor = ActionExecutor(
+        PermissionPolicy(GRAPH_GRANTS, allowed_roots=[tmp_path / "other"]),
+        graph=InMemoryGraph(), authenticator=auth,
+    )
     assert "outside" in run(executor, f"graph rebuild {project}").outcomes[0].message
 
 
