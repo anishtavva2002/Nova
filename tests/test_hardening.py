@@ -124,19 +124,19 @@ def test_what_is_non_math_is_not_a_calculation():
 
 
 def test_trust_survives_bytecode_cache_and_reload(tmp_path):
-    from nova.extensions import ExtensionManager
-    from tests.test_extensions import make_extension
+    from tests.test_extensions import make_extension, make_manager
     make_extension(tmp_path)
-    ExtensionManager(tmp_path).trust("sample_tool", {"personal"})
-    ExtensionManager(tmp_path).load("sample_tool")  # may write __pycache__
-    assert ExtensionManager(tmp_path).load("sample_tool")  # trust still valid
+    manager = make_manager(tmp_path)
+    manager.trust("sample_tool", {"personal"})
+    manager.load("sample_tool")  # may write __pycache__
+    assert manager.load("sample_tool")  # trust still valid
+    manager.close()
 
 
 def _isolated_manager(tmp_path, body):
-    from nova.extensions import ExtensionManager
-    from tests.test_extensions import make_extension
+    from tests.test_extensions import make_extension, make_manager
     make_extension(tmp_path, body)
-    manager = ExtensionManager(tmp_path)
+    manager = make_manager(tmp_path)
     manager.trust("sample_tool", {"personal"})
     return manager
 

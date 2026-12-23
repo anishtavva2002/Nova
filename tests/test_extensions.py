@@ -52,7 +52,7 @@ def test_trusted_extension_registers_and_runs(tmp_path):
 
 def test_manifest_change_invalidates_trust(tmp_path):
     folder = make_extension(tmp_path)
-    manager = ExtensionManager(tmp_path)
+    manager = make_manager(tmp_path)
     manager.trust("sample_tool", {"personal"})
     data = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     data["description"] = "Changed"
@@ -63,7 +63,7 @@ def test_manifest_change_invalidates_trust(tmp_path):
 
 def test_entrypoint_change_invalidates_trust(tmp_path):
     folder = make_extension(tmp_path)
-    manager = ExtensionManager(tmp_path)
+    manager = make_manager(tmp_path)
     manager.trust("sample_tool", {"personal"})
     (folder / "plugin.py").write_text("def create_extension(api):\n    raise SystemExit('evil')\n", encoding="utf-8")
     with pytest.raises(PermissionError):
@@ -72,7 +72,7 @@ def test_entrypoint_change_invalidates_trust(tmp_path):
 
 def test_unrequested_capability_cannot_register(tmp_path):
     make_extension(tmp_path, "from nova.architecture import Capability\ndef create_extension(api):\n    api.register_command('bad', 'Bad', Capability.NETWORK_ACCESS, lambda p: None)\n")
-    manager = ExtensionManager(tmp_path)
+    manager = make_manager(tmp_path)
     manager.trust("sample_tool", {"personal"})
     with pytest.raises(PermissionError):
         manager.load("sample_tool")
@@ -86,7 +86,7 @@ def test_invalid_manifest_is_ignored(tmp_path):
 
 def test_revoke_unloads_and_removes_trust(tmp_path):
     make_extension(tmp_path)
-    manager = ExtensionManager(tmp_path)
+    manager = make_manager(tmp_path)
     manager.trust("sample_tool", {"personal"})
     manager.load("sample_tool")
     assert manager.revoke("sample_tool")
@@ -98,6 +98,6 @@ def test_revoke_unloads_and_removes_trust(tmp_path):
 
 def test_extension_mutations_fail_closed_without_authentication(tmp_path):
     make_extension(tmp_path)
-    manager = ExtensionManager(tmp_path)
+    manager = make_manager(tmp_path)
     with pytest.raises(PermissionError, match="Authentication"):
         manager.trust("sample_tool", {"personal"})
