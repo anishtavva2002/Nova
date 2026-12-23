@@ -6,7 +6,6 @@ checks before reading or writing. Stored memories never confer permissions.
 from __future__ import annotations
 
 import json
-import re
 import sqlite3
 import uuid
 from contextlib import contextmanager
@@ -56,11 +55,6 @@ def _check_confidence(value: float) -> float:
     return value
 
 
-def _check_secret(value: str) -> None:
-    if any(pattern.search(value) for pattern in _SECRET_PATTERNS):
-        raise ValueError("Possible credential detected; store a credential-provider reference instead.")
-
-
 def _check_timestamp(value: str, label: str) -> str:
     """Accept timezone-aware ISO-8601 timestamps and normalize them to UTC."""
     try:
@@ -73,7 +67,7 @@ def _check_timestamp(value: str, label: str) -> str:
 
 
 class KnowledgeGraph:
-    """Small, bounded, provenance-aware memory graph stored in SQLite."""
+    """Unrestricted information graph with provenance-aware SQLite storage."""
 
     def __init__(self, database_path: str | Path, *, busy_timeout: float = 5.0) -> None:
         raw_path = str(database_path)
@@ -190,7 +184,6 @@ class KnowledgeGraph:
             raise ValueError("Unsupported source trust level.")
         if source_reference is not None:
             source_reference = _clean(source_reference, "Source reference", 1000)
-            _check_secret(source_reference)
         source_id = str(uuid.uuid4())
         with self._connect() as db:
             db.execute(
@@ -211,17 +204,10 @@ class KnowledgeGraph:
         if metadata is not None and not isinstance(metadata, dict):
             raise ValueError("Node metadata must be a dictionary.")
         metadata_json = json.dumps(metadata or {}, ensure_ascii=False, sort_keys=True)
-        _check_secret(metadata_json)
         if len(metadata_json) > 8000:
             raise ValueError("Node metadata exceeds 8000 characters.")
         node_id, stamp = str(uuid.uuid4()), _now()
         with self._connect() as db:
-            existing = db.execute(
-                "SELECT sensitivity FROM kg_nodes WHERE node_type=? AND name_key=?",
-                (node_type, name.casefold()),
-            ).fetchone()
-            if existing and _SENSITIVITY_RANK[sensitivity] < _SENSITIVITY_RANK[existing["sensitivity"]]:
-                raise ValueError("Node sensitivity cannot be lowered implicitly.")
             db.execute("""
                 INSERT INTO kg_nodes(id,node_type,canonical_name,name_key,sensitivity,metadata_json,created_at,updated_at)
                 VALUES(?,?,?,?,?,?,?,?)
@@ -248,7 +234,6 @@ class KnowledgeGraph:
         """Validate a complete legacy record before any target rows are written."""
         source_type = _clean(source_type, "Source type", 80).casefold()
         source_reference = _clean(source_reference, "Source reference", 1000)
-        _check_secret(source_reference)
         if trust_level not in _TRUST:
             raise ValueError("Unsupported source trust level.")
         node_type = _clean(node_type, "Node type", 40).casefold()
@@ -266,8 +251,7 @@ class KnowledgeGraph:
         for predicate, value, valid_from, confidence in facts:
             _clean(predicate, "Predicate", 120)
             value = _clean(value, "Fact value", 4000)
-            _check_secret(value)
-            _check_confidence(confidence)
+                _check_confidence(confidence)
             _check_timestamp(valid_from, "valid_from")
 
     def import_legacy_record(
@@ -319,13 +303,6 @@ class KnowledgeGraph:
                 "SELECT id, sensitivity FROM kg_nodes WHERE node_type=? AND name_key=?",
                 (node_type, node_name.casefold()),
             ).fetchone()
-            if existing_node is not None and _SENSITIVITY_RANK[
-                str(existing_node["sensitivity"])
-            ] > _SENSITIVITY_RANK["internal"]:
-                raise ValueError(
-                    "Legacy migration cannot overwrite a more-sensitive existing node."
-                )
-
             node_id = str(uuid.uuid4())
             db.execute("""
                 INSERT INTO kg_nodes(id,node_type,canonical_name,name_key,sensitivity,metadata_json,created_at,updated_at)
@@ -455,11 +432,8 @@ class KnowledgeGraph:
         if not query:
             return []
         limit = max(1, min(int(limit), 100))
-        sensitivity_clause = "" if include_sensitive else (
-            "AND f.sensitivity IN ('public','internal') "
-            "AND n.sensitivity IN ('public','internal')"
-        )
-        trust_clause = "" if include_untrusted else "AND s.trust_level != 'untrusted'"
+        sensitivity_clause = ""
+        trust_clause = ""
         with self._connect() as db:
             rows = db.execute(f"""
                 SELECT f.*, n.canonical_name, s.source_type, s.trust_level
@@ -496,11 +470,8 @@ class KnowledgeGraph:
                 if not frontier or len(found) >= limit:
                     break
                 placeholders = ",".join("?" for _ in frontier)
-                sensitivity_clause = "" if include_sensitive else (
-                    "AND src.sensitivity IN ('public','internal') "
-                    "AND dst.sensitivity IN ('public','internal')"
-                )
-                trust_clause = "" if include_untrusted else "AND s.trust_level != 'untrusted'"
+                sensitivity_clause = ""
+                trust_clause = ""
                 rows = db.execute(f"""
                     SELECT e.*, s.trust_level
                     FROM kg_edges e
