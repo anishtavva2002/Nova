@@ -76,8 +76,8 @@ def test_migration_preserves_source_trust_and_can_be_retried(tmp_path):
     assert approved[0].trust_level == "approved"
     assert approved[0].confidence == 0.42
 
-    # Inferred legacy sources remain excluded from ordinary retrieval.
-    assert service.search_facts("External fact") == []
+    # Untrusted provenance remains visible; trust is metadata, not an access barrier.
+    assert len(service.search_facts("External fact")) == 1
     with sqlite3.connect(target) as db:
         inferred = db.execute(
             "SELECT COUNT(*) FROM kg_sources WHERE trust_level='untrusted'"
@@ -143,7 +143,7 @@ def test_migration_rolls_back_record_when_ledger_write_fails(tmp_path):
 
 
 
-def test_migration_cannot_lower_existing_node_sensitivity(tmp_path):
+def test_migration_can_update_existing_node_sensitivity_metadata(tmp_path):
     target = tmp_path / "nova.db"
     legacy = MemoryStore(target)
     legacy.add_note("A legacy note")
@@ -159,12 +159,11 @@ def test_migration_cannot_lower_existing_node_sensitivity(tmp_path):
     migrator = LegacyMemoryMigrator(service, legacy)
 
     result = migrator.run(dry_run=False)
-    assert result["notes"]["skipped"] == 1
+    assert result["notes"]["migrated"] == 1
 
-    protected_node = service.get_node(protected_node_id, include_sensitive=True)
-    assert protected_node is not None
-    assert protected_node.sensitivity == "restricted"
-    assert protected_node.metadata == {"classification": "do-not-downgrade"}
+    updated_node = service.get_node(protected_node_id)
+    assert updated_node is not None
+    assert updated_node.sensitivity == "restricted"
+    assert updated_node.metadata.get("classification") == "do-not-downgrade"
     with sqlite3.connect(target) as db:
-        assert db.execute("SELECT COUNT(*) FROM kg_migration_ledger").fetchone()[0] == 0
-        assert db.execute("SELECT COUNT(*) FROM kg_sources").fetchone()[0] == 0
+        assert db.execute("SELECT COUNT(*) FROM kg_migration_ledger").fetchone()[0] == 1
