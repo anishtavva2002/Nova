@@ -140,3 +140,31 @@ def test_migration_rolls_back_record_when_ledger_write_fails(tmp_path):
         assert db.execute("SELECT COUNT(*) FROM kg_nodes").fetchone()[0] == 1
         assert db.execute("SELECT COUNT(*) FROM kg_facts").fetchone()[0] == 1
         assert db.execute("SELECT COUNT(*) FROM kg_migration_ledger").fetchone()[0] == 1
+
+
+
+def test_migration_cannot_lower_existing_node_sensitivity(tmp_path):
+    target = tmp_path / "nova.db"
+    legacy = MemoryStore(target)
+    legacy.add_note("A legacy note")
+
+    graph = KnowledgeGraph(target)
+    service = ProtectedMemoryService(graph, PolicyGate())
+    protected_node_id = service.upsert_node(
+        "document",
+        "Legacy note #1",
+        sensitivity="restricted",
+        metadata={"classification": "do-not-downgrade"},
+    )
+    migrator = LegacyMemoryMigrator(service, legacy)
+
+    result = migrator.run(dry_run=False)
+    assert result["notes"]["skipped"] == 1
+
+    protected_node = service.get_node(protected_node_id, include_sensitive=True)
+    assert protected_node is not None
+    assert protected_node.sensitivity == "restricted"
+    assert protected_node.metadata == {"classification": "do-not-downgrade"}
+    with sqlite3.connect(target) as db:
+        assert db.execute("SELECT COUNT(*) FROM kg_migration_ledger").fetchone()[0] == 0
+        assert db.execute("SELECT COUNT(*) FROM kg_sources").fetchone()[0] == 0
