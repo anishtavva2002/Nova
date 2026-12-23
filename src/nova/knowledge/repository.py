@@ -292,9 +292,14 @@ class KnowledgeGraph:
             self._audit(db, "create", "source", source_id, "legacy migration source registered")
 
             existing_node = db.execute(
-                "SELECT id, sensitivity FROM kg_nodes WHERE node_type=? AND name_key=?",
+                "SELECT id, sensitivity, metadata_json FROM kg_nodes WHERE node_type=? AND name_key=?",
                 (node_type, node_name.casefold()),
             ).fetchone()
+            if existing_node is not None:
+                # Preserve previously stored information while adding migration metadata.
+                existing_metadata = json.loads(existing_node["metadata_json"])
+                existing_metadata.update(metadata)
+                metadata_json = json.dumps(existing_metadata, ensure_ascii=False, sort_keys=True)
             node_id = str(uuid.uuid4())
             db.execute("""
                 INSERT INTO kg_nodes(id,node_type,canonical_name,name_key,sensitivity,metadata_json,created_at,updated_at)
