@@ -21,7 +21,6 @@ _NODE_TYPES = {
     "concept", "organization", "workflow", "event", "document",
 }
 _SENSITIVITY = {"public", "internal", "private", "restricted"}
-_SENSITIVITY_RANK = {"public": 0, "internal": 1, "private": 2, "restricted": 3}
 _TRUST = {"user", "approved", "tool", "inferred", "untrusted"}
 _RELATION = {
     "BELONGS_TO", "USES", "DEPENDS_ON", "CREATED_BY", "RELATED_TO",
@@ -366,8 +365,6 @@ class KnowledgeGraph:
             level = sensitivity or subject["sensitivity"]
             if level not in _SENSITIVITY:
                 raise ValueError("Unsupported sensitivity level.")
-            if _SENSITIVITY_RANK[level] < _SENSITIVITY_RANK[subject["sensitivity"]]:
-                raise ValueError("A fact cannot be less sensitive than its subject node.")
             if supersedes_fact_id:
                 prior = db.execute(
                     "SELECT subject_id, valid_from, valid_until FROM kg_facts WHERE id=?",
