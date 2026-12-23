@@ -1,12 +1,11 @@
 """Explicit, repeatable migration from Nova's legacy SQLite stores into NMG.
 
-The migrator is opt-in: constructing Nova never runs it. Legacy databases are
-read-only inputs and are never modified or deleted.
+The migrator is opt-in. Legacy databases are read-only inputs and are never
+modified or deleted.
 """
 from __future__ import annotations
 
 import sqlite3
-from pathlib import Path
 from typing import Any
 
 from nova.intelligence import IntelligenceStore
@@ -15,7 +14,7 @@ from nova.memory import MemoryStore
 
 
 class LegacyMemoryMigrator:
-    """Copy legacy notes, tasks and facts into NMG without removing originals."""
+    """Copy legacy notes, tasks and approved facts into NMG without deleting originals."""
 
     def __init__(
         self,
@@ -62,7 +61,6 @@ class LegacyMemoryMigrator:
     def _timestamp(value: str | None) -> str | None:
         if not value:
             return None
-        # Legacy stores already write timezone-aware ISO timestamps.
         from datetime import UTC, datetime
 
         try:
@@ -73,9 +71,18 @@ class LegacyMemoryMigrator:
             return None
         return parsed.astimezone(UTC).isoformat()
 
+    @staticmethod
+    def _read_rows(path, query: str) -> list[sqlite3.Row]:
+        # Open source databases read-only; migration must never mutate legacy data.
+        uri = f"{path.resolve().as_uri()}?mode=ro"
+        with sqlite3.connect(uri, uri=True) as db:
+            db.row_factory = sqlite3.Row
+            return db.execute(query).fetchall()
+
     def _migrate_record(
         self, *, key: str, kind: str, record_id: str, node_type: str,
-        node_name: str, metadata: dict[str, Any], predicate_values: list[tuple[str, str, str | None]],
+        node_name: str, metadata: dict[str, Any],
+        predicate_values: list[tuple[str, str, str | None]],
         source_type: str, trust_level: str,
     ) -> bool:
         if self._already_migrated(key):
@@ -88,18 +95,17 @@ class LegacyMemoryMigrator:
         )
         fact_ids: list[str] = []
         for predicate, value, valid_from in predicate_values:
-            if not value:
-                continue
-            fact_ids.append(self.knowledge.add_fact(
-                node_id, predicate, value, source_id=source_id,
-                confidence=1.0, sensitivity="internal",
-                valid_from=self._timestamp(valid_from),
-            ))
+            if value:
+                fact_ids.append(self.knowledge.add_fact(
+                    node_id, predicate, value, source_id=source_id,
+                    confidence=1.0, sensitivity="internal",
+                    valid_from=self._timestamp(valid_from),
+                ))
         self._record_migration(key, kind, record_id, node_id, fact_ids)
         return True
 
     def run(self, *, dry_run: bool = True) -> dict[str, Any]:
-        """Preview or perform migration. Existing source rows remain untouched."""
+        """Preview or perform migration. The default is a non-mutating dry run."""
         report: dict[str, Any] = {
             "dry_run": dry_run,
             "notes": {"found": 0, "migrated": 0, "already_migrated": 0, "skipped": 0},
@@ -109,7 +115,10 @@ class LegacyMemoryMigrator:
             },
         }
 
-        notes = self.memory_store.list_notes(limit=500)
+        notes = self._read_rows(
+            self.memory_store.database_path,
+            "SELECT id, content, created_at FROM notes ORDER BY id",
+        )
         report["notes"]["found"] = len(notes)
         for row in notes:
             key = f"legacy:notes:{row['id']}"
@@ -131,7 +140,10 @@ class LegacyMemoryMigrator:
             except (ValueError, PermissionError):
                 report["notes"]["skipped"] += 1
 
-        tasks = self.memory_store.list_tasks(status="all", limit=500)
+        tasks = self._read_rows(
+            self.memory_store.database_path,
+            "SELECT id, content, status, created_at, completed_at FROM tasks ORDER BY id",
+        )
         report["tasks"]["found"] = len(tasks)
         for row in tasks:
             key = f"legacy:tasks:{row['id']}"
@@ -160,11 +172,11 @@ class LegacyMemoryMigrator:
                 report["tasks"]["skipped"] += 1
 
         if self.intelligence_store is not None:
-            with sqlite3.connect(self.intelligence_store.path) as db:
-                db.row_factory = sqlite3.Row
-                rows = db.execute(
-                    "SELECT id, key, value, category, confidence, source, updated_at FROM facts ORDER BY id"
-                ).fetchall()
+            rows = self._read_rows(
+                self.intelligence_store.path,
+                """SELECT id, key, value, category, confidence, source, updated_at
+                   FROM facts ORDER BY id""",
+            )
             report["intelligence_facts"]["found"] = len(rows)
             for row in rows:
                 key = f"legacy:intelligence_facts:{row['id']}"
