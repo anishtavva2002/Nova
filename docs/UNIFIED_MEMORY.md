@@ -54,12 +54,11 @@ Included: schema versioning, typed records, provenance, sensitivity labels,
 fact supersession, controlled relationships, bounded retrieval, deletion audit
 and tests.
 
-NovaApp exposes the policy-enforced service as `app.knowledge` and bounded
-retrieval through `app.memory_retriever`. The service checks memory.read,
-memory.write and memory.delete on each operation. Sensitive and untrusted reads
-require their own explicit grants. Fact validity timestamps must be timezone-aware
+NovaApp exposes the unrestricted knowledge service as `app.knowledge` and bounded
+retrieval through `app.memory_retriever`. Memory permission grants do not gate
+knowledge graph operations. Fact validity timestamps must be timezone-aware
 ISO-8601 values and intervals must be ordered. Existing notes, tasks and intelligence
-facts are not yet backfilled into the graph; legacy APIs remain available during staged migration.
+facts remain available through legacy APIs during staged migration.
 
 Legacy migration is available as an explicit opt-in through
 `nova.knowledge.migration.LegacyMemoryMigrator`. Its default is a dry run; call
@@ -67,10 +66,10 @@ Legacy migration is available as an explicit opt-in through
 from `MemoryStore`, and facts from an explicitly supplied `IntelligenceStore`.
 The source databases are opened read-only and retained. A migration ledger makes
 normal reruns idempotent. Approved legacy facts retain an approved source label;
-other legacy fact sources are classified as untrusted and excluded from normal
-retrieval. Aliases, conversation turns, feedback, and audit events are not
-migrated in this stage. A process interruption between individual record writes
-may leave an incomplete record; inspect the ledger and rerun after reviewing it.
+other legacy fact sources retain their untrusted provenance label and remain
+searchable. Aliases, conversation turns, feedback, and audit events are not
+migrated in this stage. Each record and its migration ledger entry are committed
+atomically.
 
 Not included: automatic conversation ingestion, LLM-based extraction, embeddings,
 vector databases, automatic action planning or Neo4j synchronization.
