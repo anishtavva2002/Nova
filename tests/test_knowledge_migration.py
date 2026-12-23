@@ -2,11 +2,18 @@ import sqlite3
 
 import pytest
 
+from nova.auth import AuthenticationManager
 from nova.intelligence import IntelligenceStore
 from nova.knowledge import KnowledgeGraph, ProtectedMemoryService
 from nova.knowledge.migration import LegacyMemoryMigrator
 from nova.memory import MemoryStore
 from nova.policy import PolicyGate
+
+
+def authenticated_service(graph, tmp_path):
+    manager = AuthenticationManager(tmp_path / "auth.json")
+    manager.enroll("correct horse battery staple", "correct horse battery staple")
+    return ProtectedMemoryService(graph, PolicyGate(), authenticator=manager)
 
 
 def test_legacy_migration_dry_run_and_idempotency(tmp_path):
@@ -24,7 +31,7 @@ def test_legacy_migration_dry_run_and_idempotency(tmp_path):
         source="external-import",
     )
 
-    service = ProtectedMemoryService(KnowledgeGraph(target), PolicyGate())
+    service = authenticated_service(KnowledgeGraph(target), tmp_path)
     migrator = LegacyMemoryMigrator(service, legacy, intelligence)
 
     preview = migrator.run()
@@ -149,7 +156,7 @@ def test_migration_can_update_existing_node_sensitivity_metadata(tmp_path):
     legacy.add_note("A legacy note")
 
     graph = KnowledgeGraph(target)
-    service = ProtectedMemoryService(graph, PolicyGate())
+    service = authenticated_service(graph, tmp_path)
     protected_node_id = service.upsert_node(
         "document",
         "Legacy note #1",
