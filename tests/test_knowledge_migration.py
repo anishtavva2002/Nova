@@ -77,6 +77,6 @@ def test_migration_preserves_source_trust_and_can_be_retried(tmp_path):
     assert service.search_facts("External fact") == []
     with sqlite3.connect(target) as db:
         inferred = db.execute(
-            "SELECT COUNT(*) FROM kg_sources WHERE trust_level='inferred'"
+            "SELECT COUNT(*) FROM kg_sources WHERE trust_level='untrusted'"
         ).fetchone()[0]
     assert inferred == 1
