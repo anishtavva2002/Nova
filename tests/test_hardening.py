@@ -3,6 +3,7 @@ import textwrap
 import pytest
 
 from nova.architecture import Capability
+from nova.auth import AuthenticationManager
 from nova.execution import ActionExecutor, PermissionPolicy
 from nova.intent import IntentParser
 from nova.models import Permission
@@ -61,8 +62,10 @@ def test_test_runner_withholds_secrets_and_kills_children(tmp_path, monkeypatch)
             assert "NOVA_SECRET_TOKEN" not in os.environ
     """), encoding="utf-8")
     plan = Planner().build(f"approve run tests {tmp_path}")
+    auth = AuthenticationManager(tmp_path / "auth.json")
+    auth.enroll("correct horse battery staple", "correct horse battery staple")
     executor = ActionExecutor(PermissionPolicy(
-        {Capability.PROCESS_EXECUTE}, allowed_roots=[tmp_path]))
+        {Capability.PROCESS_EXECUTE}, allowed_roots=[tmp_path]), authenticator=auth)
     report = executor.execute(plan)
     assert report.success, report.outcomes[0].data.get("output")
 
@@ -72,8 +75,10 @@ def test_test_timeout_terminates_process(tmp_path):
     (tmp_path / "tests" / "test_slow.py").write_text(
         "import time\ndef test_slow():\n    time.sleep(30)\n", encoding="utf-8")
     plan = Planner().build(f"approve run tests {tmp_path}")
+    auth = AuthenticationManager(tmp_path / "auth.json")
+    auth.enroll("correct horse battery staple", "correct horse battery staple")
     executor = ActionExecutor(PermissionPolicy(
-        {Capability.PROCESS_EXECUTE}, allowed_roots=[tmp_path]))
+        {Capability.PROCESS_EXECUTE}, allowed_roots=[tmp_path]), authenticator=auth)
     executor.TEST_TIMEOUT_SECONDS = 2
     report = executor.execute(plan)
     assert report.outcomes[0].data["timed_out"] is True
@@ -92,6 +97,7 @@ def test_extension_payload_whitespace_is_preserved(tmp_path, monkeypatch):
         "    api.register_command('echo','Echo',Capability.PERSONAL,lambda p: p)\n",
         encoding="utf-8")
     engine = NovaEngine()
+    engine.personal.authenticator.enroll("correct horse battery staple", "correct horse battery staple")
     engine.handle("extensions trust echo_tool personal")
     engine.handle("extensions load echo_tool")
     out = engine.handle('extensions run echo_tool echo {"text": "a    b"}')
