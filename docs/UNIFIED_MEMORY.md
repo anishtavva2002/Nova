@@ -69,7 +69,7 @@ Legacy migration is available as an explicit opt-in through
 from `MemoryStore`, and facts from an explicitly supplied `IntelligenceStore`.
 The source databases are opened read-only and retained. A migration ledger makes
 normal reruns idempotent. Approved legacy facts retain an approved source label;
-other legacy fact sources are classified as inferred and excluded from normal
+other legacy fact sources are classified as untrusted and excluded from normal
 retrieval. Aliases, conversation turns, feedback, and audit events are not
 migrated in this stage. A process interruption between individual record writes
 may leave an incomplete record; inspect the ledger and rerun after reviewing it.
