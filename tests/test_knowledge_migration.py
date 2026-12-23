@@ -1,5 +1,7 @@
 import sqlite3
 
+import pytest
+
 from nova.intelligence import IntelligenceStore
 from nova.knowledge import KnowledgeGraph, ProtectedMemoryService
 from nova.knowledge.migration import LegacyMemoryMigrator
@@ -62,7 +64,7 @@ def test_migration_preserves_source_trust_and_can_be_retried(tmp_path):
     legacy.add_note("A normal note")
 
     intelligence = IntelligenceStore(tmp_path / "intelligence.db")
-    intelligence.remember("trusted", "Approved fact")
+    intelligence.remember("trusted", "Approved fact", confidence=0.42)
     intelligence.remember("untrusted", "External fact", source="imported")
 
     service = ProtectedMemoryService(KnowledgeGraph(target), PolicyGate())
@@ -72,6 +74,7 @@ def test_migration_preserves_source_trust_and_can_be_retried(tmp_path):
     approved = service.search_facts("Approved fact")
     assert len(approved) == 1
     assert approved[0].trust_level == "approved"
+    assert approved[0].confidence == 0.42
 
     # Inferred legacy sources remain excluded from ordinary retrieval.
     assert service.search_facts("External fact") == []
@@ -80,3 +83,60 @@ def test_migration_preserves_source_trust_and_can_be_retried(tmp_path):
             "SELECT COUNT(*) FROM kg_sources WHERE trust_level='untrusted'"
         ).fetchone()[0]
     assert inferred == 1
+
+
+
+def test_migration_rejects_invalid_timestamps_without_partial_writes(tmp_path):
+    target = tmp_path / "nova.db"
+    legacy = MemoryStore(target)
+    note_id = legacy.add_note("A note with a damaged timestamp")
+    with sqlite3.connect(target) as db:
+        db.execute("UPDATE notes SET created_at='not-a-timestamp' WHERE id=?", (note_id,))
+
+    service = ProtectedMemoryService(KnowledgeGraph(target), PolicyGate())
+    migrator = LegacyMemoryMigrator(service, legacy)
+
+    preview = migrator.run()
+    assert preview["notes"]["skipped"] == 1
+    result = migrator.run(dry_run=False)
+    assert result["notes"]["skipped"] == 1
+
+    with sqlite3.connect(target) as db:
+        assert db.execute("SELECT COUNT(*) FROM kg_sources").fetchone()[0] == 0
+        assert db.execute("SELECT COUNT(*) FROM kg_nodes").fetchone()[0] == 0
+        assert db.execute("SELECT COUNT(*) FROM kg_facts").fetchone()[0] == 0
+        assert db.execute("SELECT COUNT(*) FROM kg_migration_ledger").fetchone()[0] == 0
+
+
+def test_migration_rolls_back_record_when_ledger_write_fails(tmp_path):
+    target = tmp_path / "nova.db"
+    legacy = MemoryStore(target)
+    legacy.add_note("Atomic import rollback")
+
+    service = ProtectedMemoryService(KnowledgeGraph(target), PolicyGate())
+    migrator = LegacyMemoryMigrator(service, legacy)
+    with sqlite3.connect(target) as db:
+        db.execute("""
+            CREATE TRIGGER fail_migration_ledger
+            BEFORE INSERT ON kg_migration_ledger
+            BEGIN
+                SELECT RAISE(ABORT, 'forced ledger failure');
+            END
+        """)
+
+    with pytest.raises(sqlite3.IntegrityError):
+        migrator.run(dry_run=False)
+
+    with sqlite3.connect(target) as db:
+        assert db.execute("SELECT COUNT(*) FROM kg_sources").fetchone()[0] == 0
+        assert db.execute("SELECT COUNT(*) FROM kg_nodes").fetchone()[0] == 0
+        assert db.execute("SELECT COUNT(*) FROM kg_facts").fetchone()[0] == 0
+        db.execute("DROP TRIGGER fail_migration_ledger")
+
+    retry = migrator.run(dry_run=False)
+    assert retry["notes"]["migrated"] == 1
+    with sqlite3.connect(target) as db:
+        assert db.execute("SELECT COUNT(*) FROM kg_sources").fetchone()[0] == 1
+        assert db.execute("SELECT COUNT(*) FROM kg_nodes").fetchone()[0] == 1
+        assert db.execute("SELECT COUNT(*) FROM kg_facts").fetchone()[0] == 1
+        assert db.execute("SELECT COUNT(*) FROM kg_migration_ledger").fetchone()[0] == 1
