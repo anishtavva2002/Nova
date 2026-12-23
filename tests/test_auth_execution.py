@@ -59,3 +59,22 @@ def test_execution_action_cannot_bypass_auth_by_claiming_read_capability(tmp_pat
     report = executor.execute(plan)
     assert report.blocked
     assert "Authentication required" in report.outcomes[0].message
+
+
+def test_authentication_lockout_persists_across_manager_instances(tmp_path):
+    import pytest
+
+    credential_path = tmp_path / "auth.json"
+    first = AuthenticationManager(
+        credential_path, max_attempts=2, lockout_seconds=30
+    )
+    first.enroll("correct horse battery staple", "correct horse battery staple")
+    first.logout()
+    assert first.authenticate("wrong password") is False
+    assert first.authenticate("wrong password") is False
+
+    restarted = AuthenticationManager(
+        credential_path, max_attempts=2, lockout_seconds=30
+    )
+    with pytest.raises(PermissionError, match="locked"):
+        restarted.authenticate("correct horse battery staple")

@@ -10,6 +10,7 @@ import hmac
 import json
 import os
 import secrets
+import sqlite3
 import tempfile
 import time
 from pathlib import Path
@@ -20,7 +21,7 @@ class AuthenticationError(PermissionError):
 
 
 class AuthenticationManager:
-    """Local password verifier with expiring sessions and temporary lockout."""
+    """Local password verifier with expiring sessions and persistent lockout."""
 
     ALGORITHM = "pbkdf2_sha256"
     ITERATIONS = 600_000
@@ -40,8 +41,9 @@ class AuthenticationManager:
         self.max_attempts = max(1, int(max_attempts))
         self.lockout_seconds = max(1, int(lockout_seconds))
         self._session_expires_at = 0.0
-        self._failed_attempts = 0
-        self._locked_until = 0.0
+        self.lockout_path = self.credential_path.with_name(
+            self.credential_path.name + ".lockout.sqlite3"
+        )
 
     @property
     def is_configured(self) -> bool:
@@ -98,46 +100,83 @@ class AuthenticationManager:
             except OSError:
                 pass
             raise
-        self._failed_attempts = 0
         self._session_expires_at = time.monotonic() + self.session_ttl_seconds
 
     def authenticate(self, password: str) -> bool:
+        """Verify a password with persistent, cross-process lockout accounting."""
         if not isinstance(password, str):
             return False
-        now = time.monotonic()
-        if now < self._locked_until:
-            raise AuthenticationError("Authentication temporarily locked. Try again later.")
         if not self.is_configured:
             raise AuthenticationError("Set up Nova authentication before protected actions.")
+        self.lockout_path.parent.mkdir(parents=True, exist_ok=True)
         try:
-            payload = json.loads(self.credential_path.read_text(encoding="utf-8"))
-            if payload.get("algorithm") != self.ALGORITHM:
-                raise ValueError("Unsupported credential format.")
-            iterations = int(payload["iterations"])
-            if iterations < 100_000 or iterations > 2_000_000:
-                raise ValueError("Invalid credential work factor.")
-            salt = bytes.fromhex(payload["salt"])
-            expected = bytes.fromhex(payload["digest"])
-            actual = hashlib.pbkdf2_hmac(
-                "sha256", password.encode("utf-8"), salt, iterations
-            )
-            valid = hmac.compare_digest(actual, expected)
-        except (OSError, KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
-            raise AuthenticationError("Stored authentication data is invalid.") from exc
-
-        if not valid:
-            self._failed_attempts += 1
-            if self._failed_attempts >= self.max_attempts:
-                self._locked_until = now + self.lockout_seconds
-                self._failed_attempts = 0
-            self._session_expires_at = 0.0
-            return False
-
-        self._failed_attempts = 0
-        self._locked_until = 0.0
-        self._session_expires_at = now + self.session_ttl_seconds
+            with sqlite3.connect(self.lockout_path, timeout=10.0) as db:
+                db.execute("PRAGMA busy_timeout=10000")
+                db.execute("BEGIN IMMEDIATE")
+                db.execute("""
+                    CREATE TABLE IF NOT EXISTS auth_lockout (
+                        singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+                        failed_attempts INTEGER NOT NULL DEFAULT 0,
+                        locked_until REAL NOT NULL DEFAULT 0
+                    )
+                """)
+                db.execute("INSERT OR IGNORE INTO auth_lockout(singleton) VALUES(1)")
+                try:
+                    os.chmod(self.lockout_path, 0o600)
+                except OSError:
+                    pass
+                state = db.execute(
+                    "SELECT failed_attempts, locked_until FROM auth_lockout WHERE singleton=1"
+                ).fetchone()
+                now = time.time()
+                if float(state[1]) > now:
+                    raise AuthenticationError(
+                        "Authentication temporarily locked. Try again later."
+                    )
+                try:
+                    payload = json.loads(
+                        self.credential_path.read_text(encoding="utf-8")
+                    )
+                    if payload.get("algorithm") != self.ALGORITHM:
+                        raise ValueError("Unsupported credential format.")
+                    iterations = int(payload["iterations"])
+                    if iterations < 100_000 or iterations > 2_000_000:
+                        raise ValueError("Invalid credential work factor.")
+                    salt = bytes.fromhex(payload["salt"])
+                    expected = bytes.fromhex(payload["digest"])
+                    actual = hashlib.pbkdf2_hmac(
+                        "sha256", password.encode("utf-8"), salt, iterations
+                    )
+                    valid = hmac.compare_digest(actual, expected)
+                except (OSError, KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+                    raise AuthenticationError(
+                        "Stored authentication data is invalid."
+                    ) from exc
+                if not valid:
+                    attempts = int(state[0]) + 1
+                    locked_until = 0.0
+                    if attempts >= self.max_attempts:
+                        attempts = 0
+                        locked_until = now + self.lockout_seconds
+                    db.execute(
+                        "UPDATE auth_lockout SET failed_attempts=?, locked_until=? WHERE singleton=1",
+                        (attempts, locked_until),
+                    )
+                    db.commit()
+                    self._session_expires_at = 0.0
+                    return False
+                db.execute(
+                    "UPDATE auth_lockout SET failed_attempts=0, locked_until=0 WHERE singleton=1"
+                )
+                db.commit()
+        except AuthenticationError:
+            raise
+        except sqlite3.Error as exc:
+            raise AuthenticationError(
+                "Authentication lockout state is unavailable; protected actions are blocked."
+            ) from exc
+        self._session_expires_at = time.monotonic() + self.session_ttl_seconds
         return True
-
     def require_authenticated(self) -> None:
         if not self.is_authenticated:
             raise AuthenticationError("Authenticate with 'auth login' before this action.")

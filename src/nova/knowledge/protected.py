@@ -20,10 +20,14 @@ class ProtectedMemoryService:
         self.__retriever = MemoryRetriever(graph)
         self.__authenticator = authenticator
 
-    def _require_authentication(self) -> None:
+    def require_authentication(self) -> None:
+        """Require an active local session before any knowledge mutation."""
         if self.__authenticator is None:
             raise PermissionError("An authentication provider is required for knowledge mutations.")
         self.__authenticator.require_authenticated()
+
+    def _require_authentication(self) -> None:
+        self.require_authentication()
 
     @property
     def path(self) -> Path:

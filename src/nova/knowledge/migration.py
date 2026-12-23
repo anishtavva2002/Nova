@@ -26,23 +26,14 @@ class LegacyMemoryMigrator:
         self.knowledge = knowledge
         self.memory_store = memory_store
         self.intelligence_store = intelligence_store
-        self._initialize_ledger()
-
-    def _initialize_ledger(self) -> None:
-        with sqlite3.connect(self.knowledge.path) as db:
-            db.execute("""
-                CREATE TABLE IF NOT EXISTS kg_migration_ledger (
-                    migration_key TEXT PRIMARY KEY,
-                    source_kind TEXT NOT NULL,
-                    source_record_id TEXT NOT NULL,
-                    target_node_id TEXT,
-                    target_fact_ids TEXT NOT NULL DEFAULT '',
-                    migrated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-                )
-            """)
 
     def _already_migrated(self, key: str) -> bool:
         with sqlite3.connect(self.knowledge.path) as db:
+            exists = db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='kg_migration_ledger'"
+            ).fetchone()
+            if exists is None:
+                return False
             return db.execute(
                 "SELECT 1 FROM kg_migration_ledger WHERE migration_key=?", (key,)
             ).fetchone() is not None
@@ -116,11 +107,14 @@ class LegacyMemoryMigrator:
                 **args,
             )
             report[section]["already_migrated" if already else "migrated"] += 1
-        except (ValueError, PermissionError):
+        except ValueError:
             report[section]["skipped"] += 1
 
     def run(self, *, dry_run: bool = True) -> dict[str, Any]:
         """Validate a preview by default, or atomically migrate each valid record."""
+        if not dry_run:
+            self.knowledge.require_authentication()
+
         report: dict[str, Any] = {
             "dry_run": dry_run,
             "notes": {"found": 0, "migrated": 0, "already_migrated": 0, "skipped": 0},

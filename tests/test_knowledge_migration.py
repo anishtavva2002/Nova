@@ -34,7 +34,14 @@ def test_legacy_migration_dry_run_and_idempotency(tmp_path):
     service = authenticated_service(KnowledgeGraph(target), tmp_path)
     migrator = LegacyMemoryMigrator(service, legacy, intelligence)
 
+    # Construction and dry-run previews must not create the migration ledger.
+    with sqlite3.connect(target) as db:
+        ledger = "SELECT 1 FROM sqlite_master WHERE type='table' AND name='kg_migration_ledger'"
+        assert db.execute(ledger).fetchone() is None
+
     preview = migrator.run()
+    with sqlite3.connect(target) as db:
+        assert db.execute(ledger).fetchone() is None
     assert preview["dry_run"] is True
     assert preview["notes"]["migrated"] == 1
     assert preview["tasks"]["migrated"] == 2
@@ -112,7 +119,9 @@ def test_migration_rejects_invalid_timestamps_without_partial_writes(tmp_path):
         assert db.execute("SELECT COUNT(*) FROM kg_sources").fetchone()[0] == 0
         assert db.execute("SELECT COUNT(*) FROM kg_nodes").fetchone()[0] == 0
         assert db.execute("SELECT COUNT(*) FROM kg_facts").fetchone()[0] == 0
-        assert db.execute("SELECT COUNT(*) FROM kg_migration_ledger").fetchone()[0] == 0
+        assert db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='kg_migration_ledger'"
+        ).fetchone() is None
 
 
 def test_migration_rolls_back_record_when_ledger_write_fails(tmp_path):
@@ -123,6 +132,16 @@ def test_migration_rolls_back_record_when_ledger_write_fails(tmp_path):
     service = authenticated_service(KnowledgeGraph(target), tmp_path)
     migrator = LegacyMemoryMigrator(service, legacy)
     with sqlite3.connect(target) as db:
+        db.execute("""
+            CREATE TABLE kg_migration_ledger (
+                migration_key TEXT PRIMARY KEY,
+                source_kind TEXT NOT NULL,
+                source_record_id TEXT NOT NULL,
+                target_node_id TEXT,
+                target_fact_ids TEXT NOT NULL DEFAULT '',
+                migrated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
         db.execute("""
             CREATE TRIGGER fail_migration_ledger
             BEFORE INSERT ON kg_migration_ledger
@@ -174,3 +193,19 @@ def test_migration_can_update_existing_node_sensitivity_metadata(tmp_path):
     assert updated_node.metadata.get("classification") == "do-not-downgrade"
     with sqlite3.connect(target) as db:
         assert db.execute("SELECT COUNT(*) FROM kg_migration_ledger").fetchone()[0] == 1
+
+
+def test_migration_write_requires_authentication_before_any_work(tmp_path):
+    target = tmp_path / "nova.db"
+    legacy = MemoryStore(target)
+    legacy.add_note("Must not migrate while locked")
+    service = ProtectedMemoryService(KnowledgeGraph(target), PolicyGate())
+    migrator = LegacyMemoryMigrator(service, legacy)
+
+    with pytest.raises(PermissionError):
+        migrator.run(dry_run=False)
+
+    with sqlite3.connect(target) as db:
+        ledger = "SELECT 1 FROM sqlite_master WHERE type='table' AND name='kg_migration_ledger'"
+        assert db.execute(ledger).fetchone() is None
+        assert db.execute("SELECT COUNT(*) FROM kg_facts").fetchone()[0] == 0

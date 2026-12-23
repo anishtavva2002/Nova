@@ -62,7 +62,7 @@ NovaApp exposes unrestricted knowledge reads through `app.knowledge` and bounded
 retrieval through `app.memory_retriever`. Mutations require the local
 `AuthenticationManager` session. Use `auth login` to enroll a password on first
 use or authenticate later, `auth status` to inspect session state, and
-`auth logout` to lock the session. Password verifiers use salted PBKDF2-HMAC-SHA256;
+`auth logout` to lock the session. Password verifiers use salted PBKDF2-HMAC-SHA256; failed-login counters and temporary lockouts are persisted in a separate SQLite sidecar and serialized across processes;
 plaintext passwords are never persisted. Sessions expire after 15 minutes. The
 authentication credential is stored under the Nova home directory in `auth.json`.
 Action capabilities are separately authorized by `PermissionPolicy`; authentication
