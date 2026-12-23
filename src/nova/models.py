@@ -8,6 +8,8 @@ class Permission(str, Enum):
     MEMORY_READ = "memory.read"
     MEMORY_WRITE = "memory.write"
     MEMORY_DELETE = "memory.delete"
+    MEMORY_SENSITIVE_READ = "memory.sensitive_read"
+    MEMORY_UNTRUSTED_READ = "memory.untrusted_read"
     EXTERNAL_OPEN = "external.open"
 
 
