@@ -12,6 +12,10 @@ class NovaConfig:
     def database_path(self) -> Path:
         return self.home / "nova.db"
 
+    @property
+    def auth_path(self) -> Path:
+        return self.home / "auth.json"
+
     @classmethod
     def load(cls) -> "NovaConfig":
         configured = os.environ.get("NOVA_HOME")
