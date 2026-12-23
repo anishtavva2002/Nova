@@ -96,3 +96,30 @@ def test_retriever_returns_compact_bounded_context(tmp_path):
     result = MemoryRetriever(graph).retrieve("SQLite", max_items=5)
     assert len(result["facts"]) == 1
     assert len(result["relationships"]) == 1
+
+
+def test_private_subject_cannot_be_downgraded_to_public_fact(tmp_path):
+    graph, source = make_graph(tmp_path)
+    node = graph.upsert_node("person", "Private Person", sensitivity="private")
+    with pytest.raises(ValueError, match="less sensitive"):
+        graph.add_fact(node, "profile", "should stay private", source_id=source,
+                       sensitivity="public")
+
+
+def test_untrusted_sources_are_excluded_until_explicitly_requested(tmp_path):
+    graph = KnowledgeGraph(tmp_path / "knowledge.db")
+    source = graph.add_source("external_document", trust_level="untrusted")
+    node = graph.upsert_node("document", "External note")
+    graph.add_fact(node, "claim", "unverified claim", source_id=source)
+    assert graph.search_facts("unverified") == []
+    assert len(graph.search_facts("unverified", include_untrusted=True)) == 1
+
+
+def test_untrusted_relationships_are_not_traversed_by_default(tmp_path):
+    graph = KnowledgeGraph(tmp_path / "knowledge.db")
+    source = graph.add_source("external_document", trust_level="untrusted")
+    first = graph.upsert_node("project", "Nova")
+    second = graph.upsert_node("technology", "Unknown dependency")
+    graph.add_relationship(first, second, "DEPENDS_ON", source_id=source)
+    assert graph.related(first) == []
+    assert len(graph.related(first, include_untrusted=True)) == 1
