@@ -98,6 +98,6 @@ def test_revoke_unloads_and_removes_trust(tmp_path):
 
 def test_extension_mutations_fail_closed_without_authentication(tmp_path):
     make_extension(tmp_path)
-    manager = make_manager(tmp_path)
+    manager = ExtensionManager(tmp_path)
     with pytest.raises(PermissionError, match="Authentication"):
         manager.trust("sample_tool", {"personal"})
