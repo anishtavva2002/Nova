@@ -1,7 +1,6 @@
 import pytest
 
 from nova.knowledge import KnowledgeGraph, ProtectedMemoryService
-from nova.models import Permission
 from nova.policy import PolicyGate
 
 
