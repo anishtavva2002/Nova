@@ -38,19 +38,19 @@ Relationships use a controlled vocabulary.
 
 ## Minimal usage
 
+Knowledge reads do not require authentication:
+
 ```python
 from pathlib import Path
 from nova.knowledge import KnowledgeGraph, ProtectedMemoryService
-from nova.policy import PolicyGate
 
 repository = KnowledgeGraph(Path.home() / ".nova" / "nova.db")
-memory = ProtectedMemoryService(repository, PolicyGate())
-source = memory.add_source("user_statement", source_reference="conversation:local")
-project = memory.upsert_node("project", "Nova")
-memory.add_fact(project, "storage", "SQLite is the authoritative memory store",
-                source_id=source)
+memory = ProtectedMemoryService(repository)
 context = memory.retrieve("SQLite", max_items=10)
 ```
+
+To create or change knowledge, use Nova's authenticated application session.
+In the CLI, enter `auth login`; first use prompts for password enrollment.
 
 ## v1 scope and non-goals
 
