@@ -13,26 +13,24 @@ Initial node types include people, projects, repositories, files, tasks,
 technologies, concepts, organizations, workflows, events and documents.
 Relationships use a controlled vocabulary.
 
-## Security model
+## Information and execution boundaries
 
-- Memory is context, never authority. A stored fact cannot grant a capability or
-  authorize filesystem, network, process or extension activity.
-- Nova exposes NMG through `ProtectedMemoryService`; every public read, write,
-  relationship, audit and delete operation checks the corresponding permission.
-- The raw SQLite repository is kept behind the service in `NovaApp`.
-- Sensitive and untrusted retrieval require separate grants
-  (`memory.sensitive_read` and `memory.untrusted_read`); neither is granted by default.
-- Sources retain provenance and a trust label. Confidence and trust are separate.
-- Private and restricted facts are excluded from normal retrieval unless the
-  caller explicitly requests sensitive context.
-- Secret-like values are rejected; store references to a credential provider,
-  never raw credentials.
+- The knowledge graph is an unrestricted information layer. All stored facts,
+  including private/restricted labels and untrusted-source records, are available
+  to knowledge reads, search, retrieval and relationship traversal by default.
+- Sensitivity and trust labels remain provenance/classification metadata; they
+  do not hide information or require elevated memory grants.
+- Knowledge graph reads, writes and deletes are not gated by memory permissions.
+  The compatibility service accepts the existing policy argument but does not
+  use it to restrict knowledge access.
+- Knowledge is context, never authority. A stored fact cannot grant a capability
+  or authorize filesystem, network, process or extension activity.
+- File execution and other actions remain governed by Nova's separate action
+  policy and filesystem allowed-root checks. Broad information access does not
+  imply permission to execute a file.
 - SQL values are parameterized. Search limits and traversal depth are bounded.
 - Fact corrections supersede prior facts instead of silently rewriting history.
-- Deletions are audited.
-
-The credential detector is a guardrail, not a guarantee that all secrets can be
-identified. Do not ingest credentials or untrusted content without review.
+- Deletions are audited. Provenance and confidence are retained for interpretation.
 
 ## Minimal usage
 
