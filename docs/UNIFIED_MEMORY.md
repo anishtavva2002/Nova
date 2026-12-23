@@ -17,7 +17,11 @@ Relationships use a controlled vocabulary.
 
 - Memory is context, never authority. A stored fact cannot grant a capability or
   authorize filesystem, network, process or extension activity.
-- Callers must perform independent Nova policy checks before memory access.
+- Nova exposes NMG through `ProtectedMemoryService`; every public read, write,
+  relationship, audit and delete operation checks the corresponding permission.
+- The raw SQLite repository is kept behind the service in `NovaApp`.
+- Sensitive and untrusted retrieval require separate grants
+  (`memory.sensitive_read` and `memory.untrusted_read`); neither is granted by default.
 - Sources retain provenance and a trust label. Confidence and trust are separate.
 - Private and restricted facts are excluded from normal retrieval unless the
   caller explicitly requests sensitive context.
@@ -34,14 +38,16 @@ identified. Do not ingest credentials or untrusted content without review.
 
 ```python
 from pathlib import Path
-from nova.knowledge import KnowledgeGraph, MemoryRetriever
+from nova.knowledge import KnowledgeGraph, ProtectedMemoryService
+from nova.policy import PolicyGate
 
-graph = KnowledgeGraph(Path.home() / ".nova" / "nova.db")
-source = graph.add_source("user_statement", source_reference="conversation:local")
-project = graph.upsert_node("project", "Nova")
-graph.add_fact(project, "storage", "SQLite is the authoritative memory store",
-               source_id=source)
-context = MemoryRetriever(graph).retrieve("SQLite", max_items=10)
+repository = KnowledgeGraph(Path.home() / ".nova" / "nova.db")
+memory = ProtectedMemoryService(repository, PolicyGate())
+source = memory.add_source("user_statement", source_reference="conversation:local")
+project = memory.upsert_node("project", "Nova")
+memory.add_fact(project, "storage", "SQLite is the authoritative memory store",
+                source_id=source)
+context = memory.retrieve("SQLite", max_items=10)
 ```
 
 ## v1 scope and non-goals
@@ -50,9 +56,12 @@ Included: schema versioning, typed records, provenance, sensitivity labels,
 fact supersession, controlled relationships, bounded retrieval, deletion audit
 and tests.
 
-NovaApp exposes the graph as `app.knowledge` and bounded retrieval as
-`app.memory_retriever`. Existing notes, tasks and intelligence facts are not yet
-backfilled into the graph; the legacy APIs remain available during staged migration.
+NovaApp exposes the policy-enforced service as `app.knowledge` and bounded
+retrieval through `app.memory_retriever`. The service checks memory.read,
+memory.write and memory.delete on each operation. Sensitive and untrusted reads
+require their own explicit grants. Fact validity timestamps must be timezone-aware
+ISO-8601 values and intervals must be ordered. Existing notes, tasks and intelligence
+facts are not yet backfilled into the graph; legacy APIs remain available during staged migration.
 
 Not included: automatic conversation ingestion, LLM-based extraction, embeddings,
 vector databases, automatic action planning, Neo4j synchronization or migration
