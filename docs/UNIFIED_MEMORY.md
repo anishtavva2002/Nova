@@ -3,7 +3,9 @@
 ## v1 boundaries
 
 NMG v1 is a local, provenance-aware memory store built on Python's standard
-sqlite3 module. SQLite is authoritative. The existing optional Neo4j graph
+sqlite3 module. Nova initializes it in the existing `nova.db` file using isolated
+`kg_*` tables, so it does not create a second database or replace legacy note/task
+APIs. SQLite is authoritative. The existing optional Neo4j graph
 continues to describe repository/code structure; it is not replaced by NMG.
 
 NMG stores typed nodes, facts, relationships, sources and an audit trail.
@@ -34,7 +36,7 @@ identified. Do not ingest credentials or untrusted content without review.
 from pathlib import Path
 from nova.knowledge import KnowledgeGraph, MemoryRetriever
 
-graph = KnowledgeGraph(Path.home() / ".nova" / "knowledge.db")
+graph = KnowledgeGraph(Path.home() / ".nova" / "nova.db")
 source = graph.add_source("user_statement", source_reference="conversation:local")
 project = graph.upsert_node("project", "Nova")
 graph.add_fact(project, "storage", "SQLite is the authoritative memory store",
@@ -47,6 +49,10 @@ context = MemoryRetriever(graph).retrieve("SQLite", max_items=10)
 Included: schema versioning, typed records, provenance, sensitivity labels,
 fact supersession, controlled relationships, bounded retrieval, deletion audit
 and tests.
+
+NovaApp exposes the graph as `app.knowledge` and bounded retrieval as
+`app.memory_retriever`. Existing notes, tasks and intelligence facts are not yet
+backfilled into the graph; the legacy APIs remain available during staged migration.
 
 Not included: automatic conversation ingestion, LLM-based extraction, embeddings,
 vector databases, automatic action planning, Neo4j synchronization or migration
