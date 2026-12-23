@@ -186,7 +186,7 @@ class LegacyMemoryMigrator:
                 if dry_run:
                     report["intelligence_facts"]["migrated"] += 1
                     continue
-                trust = "approved" if row["source"] == "user-approved" else "inferred"
+                trust = "approved" if row["source"] == "user-approved" else "untrusted"
                 try:
                     changed = self._migrate_record(
                         key=key, kind="intelligence_fact", record_id=str(row["id"]),
