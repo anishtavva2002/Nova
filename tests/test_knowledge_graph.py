@@ -123,3 +123,10 @@ def test_untrusted_relationships_are_not_traversed_by_default(tmp_path):
     graph.add_relationship(first, second, "DEPENDS_ON", source_id=source)
     assert graph.related(first) == []
     assert len(graph.related(first, include_untrusted=True)) == 1
+
+
+def test_node_sensitivity_cannot_be_lowered_implicitly(tmp_path):
+    graph, _ = make_graph(tmp_path)
+    graph.upsert_node("person", "Private Person", sensitivity="private")
+    with pytest.raises(ValueError, match="cannot be lowered"):
+        graph.upsert_node("person", "Private Person", sensitivity="public")
