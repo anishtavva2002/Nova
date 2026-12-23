@@ -239,6 +239,122 @@ class KnowledgeGraph:
             self._audit(db, "upsert", "node", actual_id, "node metadata updated")
         return actual_id
 
+    @staticmethod
+    def validate_legacy_record(
+        *, source_type: str, source_reference: str, trust_level: str,
+        node_type: str, node_name: str, metadata: dict,
+        facts: list[tuple[str, str, str, float]],
+    ) -> None:
+        """Validate a complete legacy record before any target rows are written."""
+        source_type = _clean(source_type, "Source type", 80).casefold()
+        source_reference = _clean(source_reference, "Source reference", 1000)
+        _check_secret(source_reference)
+        if trust_level not in _TRUST:
+            raise ValueError("Unsupported source trust level.")
+        node_type = _clean(node_type, "Node type", 40).casefold()
+        if node_type not in _NODE_TYPES:
+            raise ValueError("Unsupported node type.")
+        _clean(node_name, "Node name", 300)
+        if not isinstance(metadata, dict):
+            raise ValueError("Node metadata must be a dictionary.")
+        metadata_json = json.dumps(metadata, ensure_ascii=False, sort_keys=True)
+        _check_secret(metadata_json)
+        if len(metadata_json) > 8000:
+            raise ValueError("Node metadata exceeds 8000 characters.")
+        if not facts:
+            raise ValueError("A legacy record must contain at least one fact.")
+        for predicate, value, valid_from, confidence in facts:
+            _clean(predicate, "Predicate", 120)
+            value = _clean(value, "Fact value", 4000)
+            _check_secret(value)
+            _check_confidence(confidence)
+            _check_timestamp(valid_from, "valid_from")
+
+    def import_legacy_record(
+        self, *, migration_key: str, source_kind: str, source_record_id: str,
+        source_type: str, source_reference: str, trust_level: str,
+        node_type: str, node_name: str, metadata: dict,
+        facts: list[tuple[str, str, str, float]],
+    ) -> tuple[str, list[str], bool]:
+        """Atomically create one migrated record and its idempotency ledger entry."""
+        self.validate_legacy_record(
+            source_type=source_type, source_reference=source_reference,
+            trust_level=trust_level, node_type=node_type, node_name=node_name,
+            metadata=metadata, facts=facts,
+        )
+        source_type = _clean(source_type, "Source type", 80).casefold()
+        source_reference = _clean(source_reference, "Source reference", 1000)
+        node_type = _clean(node_type, "Node type", 40).casefold()
+        node_name = _clean(node_name, "Node name", 300)
+        metadata_json = json.dumps(metadata, ensure_ascii=False, sort_keys=True)
+        stamp = _now()
+        with self._connect() as db:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS kg_migration_ledger (
+                    migration_key TEXT PRIMARY KEY,
+                    source_kind TEXT NOT NULL,
+                    source_record_id TEXT NOT NULL,
+                    target_node_id TEXT,
+                    target_fact_ids TEXT NOT NULL DEFAULT '',
+                    migrated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+            existing = db.execute(
+                "SELECT target_node_id, target_fact_ids FROM kg_migration_ledger WHERE migration_key=?",
+                (migration_key,),
+            ).fetchone()
+            if existing is not None:
+                return str(existing["target_node_id"] or ""), [
+                    item for item in str(existing["target_fact_ids"]).split(",") if item
+                ], True
+
+            source_id = str(uuid.uuid4())
+            db.execute(
+                "INSERT INTO kg_sources(id,source_type,source_reference,trust_level,captured_at) VALUES(?,?,?,?,?)",
+                (source_id, source_type, source_reference, trust_level, stamp),
+            )
+            self._audit(db, "create", "source", source_id, "legacy migration source registered")
+
+            node_id = str(uuid.uuid4())
+            db.execute("""
+                INSERT INTO kg_nodes(id,node_type,canonical_name,name_key,sensitivity,metadata_json,created_at,updated_at)
+                VALUES(?,?,?,?,?,?,?,?)
+                ON CONFLICT(node_type,name_key) DO UPDATE SET
+                    canonical_name=excluded.canonical_name,
+                    sensitivity=excluded.sensitivity,
+                    metadata_json=excluded.metadata_json,
+                    updated_at=excluded.updated_at
+            """, (node_id, node_type, node_name, node_name.casefold(), "internal",
+                  metadata_json, stamp, stamp))
+            node = db.execute(
+                "SELECT id FROM kg_nodes WHERE node_type=? AND name_key=?",
+                (node_type, node_name.casefold()),
+            ).fetchone()
+            actual_node_id = str(node["id"])
+            self._audit(db, "upsert", "node", actual_node_id, "legacy record imported")
+
+            fact_ids: list[str] = []
+            for predicate, value, valid_from, confidence in facts:
+                fact_id = str(uuid.uuid4())
+                normalized_time = _check_timestamp(valid_from, "valid_from")
+                db.execute("""
+                    INSERT INTO kg_facts(id,subject_id,predicate,object_value,source_id,confidence,
+                        sensitivity,valid_from,valid_until,supersedes_fact_id,created_at)
+                    VALUES(?,?,?,?,?,?,?,?,?,?,?)
+                """, (fact_id, actual_node_id, _clean(predicate, "Predicate", 120).casefold(),
+                      _clean(value, "Fact value", 4000), source_id, _check_confidence(confidence),
+                      "internal", normalized_time, None, None, stamp))
+                self._audit(db, "create", "fact", fact_id, "legacy fact imported with provenance")
+                fact_ids.append(fact_id)
+
+            db.execute("""
+                INSERT INTO kg_migration_ledger
+                    (migration_key,source_kind,source_record_id,target_node_id,target_fact_ids)
+                VALUES(?,?,?,?,?)
+            """, (migration_key, source_kind, str(source_record_id), actual_node_id,
+                  ",".join(fact_ids)))
+        return actual_node_id, fact_ids, False
+
     def get_node(self, node_id: str) -> MemoryNode | None:
         with self._connect() as db:
             row = db.execute("SELECT * FROM kg_nodes WHERE id=?", (node_id,)).fetchone()
