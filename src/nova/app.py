@@ -1,3 +1,4 @@
+from nova.auth import AuthenticationManager
 from nova.config import NovaConfig
 from nova.context import SessionContext
 from nova.intent import IntentParser
@@ -14,10 +15,13 @@ class NovaApp:
         self.config = NovaConfig.load()
         self.memory = MemoryStore(self.config.database_path)
         self.policy = PolicyGate()
+        self.authenticator = AuthenticationManager(self.config.auth_path)
         # NMG uses isolated kg_* tables in the existing local database; no second DB file.
         graph = KnowledgeGraph(self.config.database_path)
         # Expose only the policy-enforced facade to the rest of Nova.
-        self.knowledge = ProtectedMemoryService(graph, self.policy)
+        self.knowledge = ProtectedMemoryService(
+            graph, self.policy, authenticator=self.authenticator
+        )
         self.memory_retriever = self.knowledge
         self.learning = LearningEngine(self.memory)
         self.parser = IntentParser(self.learning.aliases())
@@ -26,8 +30,16 @@ class NovaApp:
         self.running = True
         self.pending_confirmation: tuple[str, dict] | None = None
 
+    def authenticate(self, password: str) -> bool:
+        return self.authenticator.authenticate(password)
+
+    def logout(self) -> None:
+        self.authenticator.logout()
+
     def handle(self, text: str) -> SkillResult:
         raw = text.strip()
+        if raw.casefold() in {"auth login", "auth logout", "auth status"}:
+            return self._handle_auth_command(raw.casefold())
         if not raw:
             return SkillResult(False, "Please enter a command.")
         if self.pending_confirmation:
@@ -53,6 +65,28 @@ class NovaApp:
         if intent.name == "learn.alias" and result.success:
             self.parser = IntentParser(self.learning.aliases())
         return result
+
+    def _handle_auth_command(self, command: str) -> SkillResult:
+        from getpass import getpass
+
+        if command == "auth status":
+            status = "authenticated" if self.authenticator.is_authenticated else "not authenticated"
+            return SkillResult(True, f"Nova authentication: {status}.")
+        if command == "auth logout":
+            self.logout()
+            return SkillResult(True, "Nova session locked.")
+        try:
+            if not self.authenticator.is_configured:
+                password = getpass("Create Nova password (minimum 12 characters): ")
+                confirmation = getpass("Confirm Nova password: ")
+                self.authenticator.enroll(password, confirmation)
+                return SkillResult(True, "Nova authentication configured; session unlocked.")
+            password = getpass("Nova password: ")
+            if self.authenticate(password):
+                return SkillResult(True, "Authentication successful; session unlocked.")
+            return SkillResult(False, "Authentication failed.")
+        except (ValueError, PermissionError, OSError) as exc:
+            return SkillResult(False, f"Authentication failed: {exc}")
 
     def _handle_confirmation(self, answer: str) -> SkillResult:
         pending = self.pending_confirmation
