@@ -1,5 +1,6 @@
 import pytest
 
+from nova.auth import AuthenticationManager
 from nova.knowledge import KnowledgeGraph, ProtectedMemoryService
 from nova.policy import PolicyGate
 
@@ -12,12 +13,6 @@ def seed_graph(tmp_path):
     public_fact = graph.add_fact(public_node, "purpose", "Local assistant", source_id=source)
     private_fact = graph.add_fact(private_node, "context", "Sensitive profile detail", source_id=source)
     return graph, source, public_node, public_fact, private_fact
-
-
-def authenticated_manager(tmp_path):
-    manager = AuthenticationManager(tmp_path / "auth.json")
-    manager.enroll("correct horse battery staple", "correct horse battery staple")
-    return manager
 
 
 def test_knowledge_reads_and_mutations_are_unrestricted_without_authentication(tmp_path):
