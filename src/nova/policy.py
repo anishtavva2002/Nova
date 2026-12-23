@@ -1,8 +1,8 @@
 """Single home for Nova's grant-based policy classes.
 
-``PolicyGate`` guards personal skills (``Permission``); ``PermissionPolicy`` guards
-planned actions (``Capability``) and also confines filesystem access to allowed roots.
-Both share the same ``GrantSet`` mechanics.
+``PolicyGate`` guards personal skills and memory access (Permission);
+``PermissionPolicy`` guards planned actions (Capability) and confines
+filesystem access to allowed roots. Both share the same GrantSet mechanics.
 """
 from __future__ import annotations
 
@@ -32,6 +32,7 @@ class GrantSet(Generic[T]):
 
 
 class PolicyGate(GrantSet[Permission]):
+    # Elevated memory scopes are deliberately NOT granted by default.
     DEFAULT_GRANTED = frozenset({
         Permission.NONE, Permission.MEMORY_READ, Permission.MEMORY_WRITE,
         Permission.MEMORY_DELETE, Permission.EXTERNAL_OPEN,
