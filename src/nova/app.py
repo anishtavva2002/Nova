@@ -5,7 +5,7 @@ from nova.intent import IntentParser
 from nova.knowledge import KnowledgeGraph, ProtectedMemoryService
 from nova.learning import LearningEngine
 from nova.memory import MemoryStore
-from nova.models import SkillResult
+from nova.models import Permission, SkillResult
 from nova.policy import PolicyGate
 from nova.skills.builtin import build_registry
 
@@ -54,6 +54,9 @@ class NovaApp:
         skill = self.skills.get(intent.name)
         if skill is None:
             return SkillResult(False, "That capability is not installed.")
+        if skill.permission in {Permission.MEMORY_WRITE, Permission.MEMORY_DELETE, Permission.EXTERNAL_OPEN}:
+            if not self.authenticator.is_authenticated:
+                return SkillResult(False, "Authentication required. Use 'auth login' first.")
         if not self.policy.allows(skill.permission):
             self.memory.audit("denied", intent.name)
             return SkillResult(False, "Permission denied by Nova's local policy.")
@@ -94,6 +97,8 @@ class NovaApp:
         if answer.casefold() not in {"yes", "y", "confirm"}:
             self.memory.audit("confirmation_cancelled", pending[0])
             return SkillResult(True, "Cancelled. No action was taken.")
+        if pending[0] in {"open.url", "note.delete"} and not self.authenticator.is_authenticated:
+            return SkillResult(False, "Authentication expired. No action was taken; use 'auth login'.")
         if pending[0] == "open.url":
             import webbrowser
             url = pending[1]["url"]
