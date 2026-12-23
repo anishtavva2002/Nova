@@ -18,7 +18,7 @@ class NovaApp:
         self.authenticator = AuthenticationManager(self.config.auth_path)
         # NMG uses isolated kg_* tables in the existing local database; no second DB file.
         graph = KnowledgeGraph(self.config.database_path)
-        # Expose only the policy-enforced facade to the rest of Nova.
+        # Expose unrestricted knowledge; ActionExecutor separately gates file/process execution.
         self.knowledge = ProtectedMemoryService(
             graph, self.policy, authenticator=self.authenticator
         )
