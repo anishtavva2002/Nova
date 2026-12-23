@@ -63,7 +63,16 @@ require their own explicit grants. Fact validity timestamps must be timezone-awa
 ISO-8601 values and intervals must be ordered. Existing notes, tasks and intelligence
 facts are not yet backfilled into the graph; legacy APIs remain available during staged migration.
 
+Legacy migration is available as an explicit opt-in through
+`nova.knowledge.migration.LegacyMemoryMigrator`. Its default is a dry run; call
+`run(dry_run=False)` only after reviewing the preview. It copies notes and tasks
+from `MemoryStore`, and facts from an explicitly supplied `IntelligenceStore`.
+The source databases are opened read-only and retained. A migration ledger makes
+normal reruns idempotent. Approved legacy facts retain an approved source label;
+other legacy fact sources are classified as inferred and excluded from normal
+retrieval. Aliases, conversation turns, feedback, and audit events are not
+migrated in this stage. A process interruption between individual record writes
+may leave an incomplete record; inspect the ledger and rerun after reviewing it.
+
 Not included: automatic conversation ingestion, LLM-based extraction, embeddings,
-vector databases, automatic action planning, Neo4j synchronization or migration
-of existing MemoryStore / IntelligenceStore data. Those require explicit
-compatibility and migration work in a later stage.
+vector databases, automatic action planning or Neo4j synchronization.
