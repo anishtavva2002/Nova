@@ -1,9 +1,14 @@
 from nova.app import NovaApp
 
 
+def authenticate(app):
+    app.authenticator.enroll("correct horse battery staple", "correct horse battery staple")
+
+
 def test_note_task_and_alias_flow(tmp_path, monkeypatch):
     monkeypatch.setenv("NOVA_HOME", str(tmp_path))
     app = NovaApp()
+    authenticate(app)
     assert app.handle("remember project Nova").success
     assert "project Nova" in app.handle("show my notes").message
     assert app.handle("add task write tests").success
@@ -15,6 +20,7 @@ def test_note_task_and_alias_flow(tmp_path, monkeypatch):
 def test_confirmation_cancelled(tmp_path, monkeypatch):
     monkeypatch.setenv("NOVA_HOME", str(tmp_path))
     app = NovaApp()
+    authenticate(app)
     pending = app.handle("open https://example.com")
     assert pending.confirmation_required
     assert app.handle("no").success
@@ -24,6 +30,7 @@ def test_confirmation_cancelled(tmp_path, monkeypatch):
 def test_note_deletion_requires_confirmation(tmp_path, monkeypatch):
     monkeypatch.setenv("NOVA_HOME", str(tmp_path))
     app = NovaApp()
+    authenticate(app)
     app.handle("remember private test note")
     request = app.handle("delete note 1")
     assert request.confirmation_required
@@ -45,6 +52,7 @@ def test_exit(tmp_path, monkeypatch):
 def test_unified_memory_graph_is_initialized_in_existing_database(tmp_path, monkeypatch):
     monkeypatch.setenv("NOVA_HOME", str(tmp_path))
     app = NovaApp()
+    authenticate(app)
     assert app.knowledge.path == app.config.database_path
     source = app.knowledge.add_source("user_statement", source_reference="test:app")
     node = app.knowledge.upsert_node("project", "Nova")
