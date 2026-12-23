@@ -15,8 +15,9 @@ class MemoryRetriever:
                  include_sensitive: bool = False,
                  include_untrusted: bool = False) -> dict:
         max_items = max(1, min(int(max_items), 50))
+        query_limit = min(self.max_candidates, max_items + 1)
         facts = self.graph.search_facts(
-            query, limit=min(self.max_candidates, max_items),
+            query, limit=query_limit,
             include_sensitive=include_sensitive,
             include_untrusted=include_untrusted,
         )
@@ -38,5 +39,7 @@ class MemoryRetriever:
             "query": query,
             "facts": facts[:max_items],
             "relationships": relationships[:max_items],
-            "truncated": len(facts) >= self.max_candidates,
+            "truncated": len(facts) > max_items or (
+                len(facts) == self.max_candidates and self.max_candidates <= max_items
+            ),
         }
